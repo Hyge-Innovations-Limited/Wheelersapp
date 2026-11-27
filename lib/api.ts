@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { targetAuthRole } from "@/lib/app-variant";
 import type { TripDetails } from "@/lib/trip-details";
+import { fetchJsonWithin, NoAnswerError } from "@/lib/request-time-limit";
 
 function getExpoDevServerHost(): string | null {
   const hostUri = Constants.expoConfig?.hostUri;
@@ -600,6 +601,8 @@ async function requestJson<TResponse>(
     body?: unknown;
     idempotencyKey?: string;
     fallbackError: string;
+    /** A POST that only reads (the price of a trip): the read time limit and one more go, like a GET. */
+    read?: boolean;
   },
 ): Promise<TResponse> {
   if (!apiBaseUrl) {
@@ -623,19 +626,26 @@ async function requestJson<TResponse>(
     headers["idempotency-key"] = options.idempotencyKey;
   }
 
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    method,
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  }).catch((error) => {
+  // A time limit on every request (lib/request-time-limit.ts): on a weak network the screen no longer loads for ever.
+  const { response, payload } = await fetchJsonWithin(
+    fetch,
+    `${apiBaseUrl}${path}`,
+    {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    },
+    { read: method === "GET" || options.read === true },
+  ).catch((error) => {
     throw new Error(
-      error instanceof Error && error.message !== "Network request failed"
+      error instanceof NoAnswerError
         ? error.message
-        : buildConnectivityErrorMessage(),
+        : error instanceof Error && error.message !== "Network request failed"
+          ? error.message
+          : buildConnectivityErrorMessage(),
     );
   });
 
-  const payload = (await response.json().catch(() => null)) as unknown;
   if (!response.ok) {
     const code =
       payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
@@ -672,24 +682,25 @@ export class ApiError extends Error {
 async function postJson<TResponse>(
   path: string,
   body: unknown,
-  options?: { accessToken?: string; idempotencyKey?: string; fallbackError: string },
+  options?: { accessToken?: string; idempotencyKey?: string; fallbackError: string; read?: boolean },
 ): Promise<TResponse> {
   return requestJson<TResponse>("POST", path, {
     accessToken: options?.accessToken,
     idempotencyKey: options?.idempotencyKey,
     body,
     fallbackError: options?.fallbackError ?? "Request failed.",
+    read: options?.read,
   });
 }
 
 /** The phone this person uses (lib/device-report.ts): collected for their admin profile. The server answers 204. */
 export async function reportDevice(accessToken: string, report: Record<string, unknown>): Promise<void> {
   if (!apiBaseUrl) return;
-  await fetch(`${apiBaseUrl.replace(/\/+$/, "")}/device/app`, {
+  await fetchJsonWithin(fetch, `${apiBaseUrl.replace(/\/+$/, "")}/device/app`, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
     body: JSON.stringify(report),
-  });
+  }, { read: false });
 }
 
 async function getJson<TResponse>(
@@ -1283,6 +1294,8 @@ export async function getRideEstimate(input: {
     {
       accessToken: input.accessToken,
       fallbackError: "Could not calculate the ride estimate.",
+      // Only a price: safe to ask twice when the first got no answer.
+      read: true,
     },
   ).then((response) => {
     rideEstimateCache.set(cacheKey, {
@@ -1951,14 +1964,15 @@ export class WaitError extends ApiError {
 }
 
 async function phoneRequest<T>(method: "GET" | "POST", path: string, accessToken: string, body: unknown, fallbackError: string): Promise<T> {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
+  const answer = await fetchJsonWithin(fetch, `${apiBaseUrl}${path}`, {
     method,
     headers: { authorization: `Bearer ${accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => {
-    throw new Error(buildConnectivityErrorMessage());
+  }, { read: method === "GET" }).catch((error) => {
+    throw new Error(error instanceof NoAnswerError ? error.message : buildConnectivityErrorMessage());
   });
-  const payload = (await response.json().catch(() => null)) as { error?: string; code?: string; retryAfterSeconds?: number } | null;
+  const response = answer.response;
+  const payload = answer.payload as { error?: string; code?: string; retryAfterSeconds?: number } | null;
   if (!response.ok) {
     const message = getErrorMessage(payload, fallbackError);
     if (typeof payload?.retryAfterSeconds === "number") throw new WaitError(message, response.status, payload.code, payload.retryAfterSeconds);
