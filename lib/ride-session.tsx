@@ -146,7 +146,7 @@ export type RiderRideState = {
   waiting?: WaitingInfo;
   /** What the waiting came to, once the trip started ("Waiting time: 4 min · ₦280, paid from your wallet."). */
   waitingLine?: string;
-  /** The driver's phone records the trip: "This trip is recorded for your safety." when it starts. */
+  /** The driver's phone records the trip: "This trip may be recorded for your safety." when it starts. */
   recorded?: boolean;
   /** A group ride on offer to this search (lib/group-offer.ts); null when there is none. */
   groupOffer?: GroupOfferView | null;

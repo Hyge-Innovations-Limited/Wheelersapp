@@ -13,7 +13,7 @@ const { colors, fonts } = rider;
 /**
  * Rider safety sheets (Timi, 14 Nov 2026), the same as the ride page's:
  *   "Before you get in" (three tips) while the driver comes,
- *   "Trip started" with "This trip is recorded for your safety." when it is,
+ *   "Trip started" with "This trip may be recorded for your safety." when it is,
  *   "Before you go" (three tips) after the trip.
  */
 export function SafetySheet({
@@ -77,9 +77,9 @@ export function RecordedLine() {
     return () => loop.stop();
   }, [pulse]);
   return (
-    <View accessibilityLabel="This trip is recorded for your safety." accessible style={styles.rec}>
+    <View accessibilityLabel="This trip may be recorded for your safety." accessible style={styles.rec}>
       <Animated.View style={{ opacity: pulse }}><MicIcon size={16} /></Animated.View>
-      <RText style={styles.recText}>This trip is recorded for your safety.</RText>
+      <RText style={styles.recText}>This trip may be recorded for your safety.</RText>
     </View>
   );
 }
