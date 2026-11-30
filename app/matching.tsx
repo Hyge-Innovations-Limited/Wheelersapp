@@ -16,7 +16,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { LiveMap } from "@/components/live-map";
@@ -31,6 +30,7 @@ import {
   naira,
   rider,
 } from "@/components/rider/kit";
+import { FindingSheet } from "@/components/rider/finding-sheet";
 import { LateOfferCard, useLateOffer } from "@/components/rider/late-offer-card";
 import { OfferCard } from "@/components/rider/offer-card";
 import { PaySheet } from "@/components/rider/pay-sheet";
@@ -85,7 +85,6 @@ export default function MatchingScreen() {
   const router = useRouter();
   const goHome = useGoHome();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams<{
     itinerary?: string | string[];
@@ -1094,90 +1093,106 @@ export default function MatchingScreen() {
       safeAreaEdges={["left", "right", "bottom"]}>
       <StatusBar style="dark" />
 
-      <View style={{ height: mapHeight }}>
-        <LiveMap
-          fitPadding={{ top: 80, right: 40, bottom: 80, left: 40 }}
-          height={mapHeight}
-          initialCenter={routeSnapshot?.pickup}
-          destination={routeSnapshot?.destination}
-          pickup={routeSnapshot?.pickup}
-          route={routeSnapshot?.route}
-          stops={routeSnapshot?.stops}>
-          {requestFailed ? null : <SearchPulse />}
-          <View style={[styles.mapBack, { top: insets.top + 12 }]}>
-            <RBack />
-          </View>
-        </LiveMap>
-      </View>
+      <FindingSheet
+        map={(height, spare) => (
+          <LiveMap
+            fitPadding={{ top: 80 + spare, right: 40, bottom: 80 + spare, left: 40 }}
+            height={height}
+            initialCenter={routeSnapshot?.pickup}
+            destination={routeSnapshot?.destination}
+            pickup={routeSnapshot?.pickup}
+            route={routeSnapshot?.route}
+            stops={routeSnapshot?.stops}>
+            {requestFailed ? null : <SearchPulse />}
+          </LiveMap>
+        )}
+        mapHeight={mapHeight}
+        peek={
+          <>
+            {/* Drivers are being found: the step keeps moving while it is. */}
+            <RStepBar active={2} working={!requestFailed} />
 
-      <ScrollView
-        contentContainerStyle={styles.sheetBody}
-        showsVerticalScrollIndicator={false}
-        style={styles.sheet}>
-        {/* Drivers are being found: the step keeps moving while it is. */}
-        <RStepBar active={2} working={!requestFailed} />
-
-        <View style={styles.titleBlock}>
-          <View style={styles.titleRow}>
-            <RText variant="title" style={styles.flex}>
-              Finding drivers
-            </RText>
-            {clockText ? (
-              <RText
-                accessibilityLabel={`Search ends in ${clockText}`}
-                variant="figure"
-                color={colors.muted}
-                style={styles.clock}>
-                {clockText}
-              </RText>
-            ) : null}
-          </View>
-          {/* The situation card below says what is happening: no second line here then. */}
-          {situation ? null : (
-            <RText accessibilityLiveRegion="polite" variant="small" color={colors.muted}>
-              {requestFailed
-                ? "We could not send your request. Check your connection and try again."
-                : sawLine
-                  ? sawLine
-                  : status === "bidding"
-                    ? "Your offer has been sent to drivers near you."
-                    : "Sending your offer to drivers near you."}
-            </RText>
-          )}
-          {autoBookLine ? (
-            <RText variant="caption" color={colors.muted} style={styles.tabular}>
-              {autoBookLine}
-            </RText>
-          ) : null}
-        </View>
-
-        <RCard tone="ink" style={styles.offerCard}>
-          <View style={styles.offerTop}>
-            <View style={styles.offerWho}>
-              <RText variant="small" color={colors.onInkMuted}>
-                Your offer
-              </RText>
-              {routeLabel ? (
-                <RText variant="small" color={colors.onInkSoft} numberOfLines={2}>
-                  {routeLabel}
+            <View style={styles.titleBlock}>
+              <View style={styles.titleRow}>
+                <RText variant="title" style={styles.flex}>
+                  Finding drivers
+                </RText>
+                {clockText ? (
+                  <RText
+                    accessibilityLabel={`Search ends in ${clockText}`}
+                    variant="figure"
+                    color={colors.muted}
+                    style={styles.clock}>
+                    {clockText}
+                  </RText>
+                ) : null}
+              </View>
+              {/* The situation card below says what is happening: no second line here then. */}
+              {situation ? null : (
+                <RText accessibilityLiveRegion="polite" variant="small" color={colors.muted}>
+                  {requestFailed
+                    ? "We could not send your request. Check your connection and try again."
+                    : sawLine
+                      ? sawLine
+                      : status === "bidding"
+                        ? "Your offer has been sent to drivers near you."
+                        : "Sending your offer to drivers near you."}
+                </RText>
+              )}
+              {autoBookLine ? (
+                <RText variant="caption" color={colors.muted} style={styles.tabular}>
+                  {autoBookLine}
                 </RText>
               ) : null}
             </View>
-            {riderOfferNgn !== undefined ? (
-              <RText variant="figure" color={colors.orange} style={styles.offerFigure}>
-                {naira(riderOfferNgn)}
-              </RText>
-            ) : null}
-          </View>
-          {suggestedLine ? (
-            <View style={styles.offerMeta}>
-              <RText variant="caption" color={colors.onInkMuted} style={styles.tabular}>
-                {suggestedLine}
-              </RText>
-            </View>
-          ) : null}
-        </RCard>
 
+            <RCard tone="ink" style={styles.offerCard}>
+              <View style={styles.offerTop}>
+                <View style={styles.offerWho}>
+                  <RText variant="small" color={colors.onInkMuted}>
+                    Your offer
+                  </RText>
+                  {routeLabel ? (
+                    <RText variant="small" color={colors.onInkSoft} numberOfLines={2}>
+                      {routeLabel}
+                    </RText>
+                  ) : null}
+                </View>
+                {riderOfferNgn !== undefined ? (
+                  <Pressable
+                    accessibilityLabel={`Your offer ${naira(riderOfferNgn)}. Edit price`}
+                    accessibilityRole="button"
+                    disabled={!canReprice}
+                    hitSlop={8}
+                    onPress={() => openChangePrice()}>
+                    <RText variant="figure" color={colors.orange} style={styles.offerFigure}>
+                      {naira(riderOfferNgn)}
+                    </RText>
+                  </Pressable>
+                ) : null}
+              </View>
+              {suggestedLine || canReprice ? (
+                <View style={styles.offerMeta}>
+                  <RText variant="caption" color={colors.onInkMuted} style={[styles.tabular, styles.flex]}>
+                    {suggestedLine}
+                  </RText>
+                  {canReprice ? (
+                    <Pressable
+                      accessibilityLabel="Edit price"
+                      accessibilityRole="button"
+                      onPress={() => openChangePrice()}
+                      style={({ pressed }) => [styles.editPrice, pressed ? styles.pressed : null]}>
+                      <Ionicons color={colors.ink} name="pencil" size={15} />
+                      <RText maxFontSizeMultiplier={1.15} style={styles.editPriceText}>
+                        Edit price
+                      </RText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </RCard>
+          </>
+        }>
         {errorBanner}
 
         {situation ? (
@@ -1241,7 +1256,7 @@ export default function MatchingScreen() {
           </View>
         )}
         <RLink color={colors.danger} onPress={() => void handleCancel()} title="Cancel search" />
-      </ScrollView>
+      </FindingSheet>
       {/* A group ride offer: riders going the same way, 25% off each seat (lib/group-offer.ts). */}
       {/* The group: a question (the offer, the selfie, a driver's price) in one sheet; what happened, as a banner. */}
       <GroupOfferSheet
@@ -1335,20 +1350,21 @@ const styles = StyleSheet.create({
   offerList: { gap: 12, paddingBottom: 12 },
 
   mapPage: { flex: 1, paddingHorizontal: 0, paddingBottom: 0 },
-  mapBack: { position: "absolute", left: rider.gutter },
-  sheet: {
-    flex: 1,
-    marginTop: -24,
-    backgroundColor: colors.cream,
-    borderTopLeftRadius: rider.radius.sheet,
-    borderTopRightRadius: rider.radius.sheet,
-  },
-  sheetBody: { flexGrow: 1, gap: 14, paddingHorizontal: rider.gutter, paddingTop: 20, paddingBottom: 12 },
   offerCard: { gap: 12, paddingVertical: 16, paddingHorizontal: 18 },
   offerTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   offerWho: { flex: 1, minWidth: 0, gap: 2 },
   offerFigure: { fontSize: 30, lineHeight: 33 },
-  offerMeta: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 },
+  offerMeta: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  editPrice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    backgroundColor: colors.cream,
+  },
+  editPriceText: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 19, color: colors.ink },
   raise: { gap: 8 },
   situation: { gap: 2, paddingHorizontal: 14, paddingVertical: 12, borderRadius: rider.radius.lg, backgroundColor: colors.tint },
   situationButton: { marginTop: 8 },
