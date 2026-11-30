@@ -46,7 +46,9 @@ function countdown(toMs: number, now: number): string | null {
  * with the time left. Bids never sit on Home; Active is where they live.
  */
 const HOME_CARD_WINDOW_MS = RING_WINDOW_MS;
-export function DriverRequestFeed({ fullHeight = false }: { fullHeight?: boolean } = {}) {
+const NONE: ReadonlySet<string> = new Set();
+/** `onEnded`: ended requests the Ended side has (late bids on). Any other ended card (a group ride, a ride for later) stays here. */
+export function DriverRequestFeed({ fullHeight = false, onEnded = NONE }: { fullHeight?: boolean; onEnded?: ReadonlySet<string> } = {}) {
   const router = useRouter();
   const { session, acceptRide, selectOffer, dismissBid, dismissMissedOffer } = useDriverSession();
   const { currentLocation } = useAppLocation();
@@ -83,7 +85,7 @@ export function DriverRequestFeed({ fullHeight = false }: { fullHeight?: boolean
     .filter((bid) => {
       // Home shows a bid only once it is a trip about to start. Every open bid,
       // with its time left, and every grey story lives on the Active tab.
-      if (fullHeight) return true;
+      if (fullHeight) return !(bid.outcome && onEnded.has(bid.offer.rideId));
       return Boolean(bid.acceptedAt);
     })
     .sort((a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime());
@@ -124,7 +126,7 @@ export function DriverRequestFeed({ fullHeight = false }: { fullHeight?: boolean
   }
 
   const focusedRequest = focusRideId ? requests.find((offer) => offer.rideId === focusRideId) : undefined;
-  const missed = fullHeight ? session.missedOffers : [];
+  const missed = fullHeight ? session.missedOffers.filter((entry) => !onEnded.has(entry.offer.rideId)) : [];
 
   if (bids.length === 0 && requests.length === 0 && missed.length === 0) return null;
 

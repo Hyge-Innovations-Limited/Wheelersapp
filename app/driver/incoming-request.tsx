@@ -114,7 +114,7 @@ function buildRouteStops(params: {
 
 export default function IncomingRequestScreen() {
   const router = useRouter();
-  const { session, acceptRide, bidOnSeat, selectOffer } = useDriverSession();
+  const { session, acceptRide, bidOnSeat, selectOffer, closeOffer } = useDriverSession();
   // Per-seat negotiation state for group rides: which seats we've answered,
   // and which seat's bid input is open.
   const [seatBids, setSeatBids] = useState<Record<string, number>>({});
@@ -225,6 +225,11 @@ export default function IncomingRequestScreen() {
       router.back();
     }
   }, [focused, offer, session.status, router]);
+
+  // Bid again on an ended search: it is not in the queue, so it goes when this screen does.
+  const lateRef = useRef(false);
+  lateRef.current = offer?.late === true;
+  useEffect(() => () => { if (lateRef.current) closeOffer(); }, [closeOffer]);
 
   // Navigate forward when ride is accepted
   useEffect(() => {
@@ -502,10 +507,10 @@ export default function IncomingRequestScreen() {
                 </View>
               ) : (
                 <AppText variant="monoSmall" color={theme.colors.muted}>
-                  NEW REQUEST
+                  {offer.late ? 'SEARCH ENDED' : 'NEW REQUEST'}
                 </AppText>
               )}
-              <AppText variant="h2">{isGroupRide ? 'Shared ride' : 'Ride request'}</AppText>
+              <AppText variant="h2">{isGroupRide ? 'Shared ride' : offer.late ? (offer.yourLastBidNgn ? 'Bid again' : 'Bid') : 'Ride request'}</AppText>
             </View>
             <OnLight>
             <View style={styles.timerBadge}>
@@ -645,6 +650,10 @@ export default function IncomingRequestScreen() {
 
           {/* What the rider said: people, luggage, pet, a note — before any bid. */}
           <TripDetailsChips details={offer.tripDetails} />
+
+          {offer.late && offer.yourLastBidNgn ? (
+            <AppText variant="bodySmall" color={theme.colors.muted}>{`Your last bid ${formatNgn(offer.yourLastBidNgn)}`}</AppText>
+          ) : null}
 
           {/* Driver→pickup, live */}
           {toPickupLabel ? (

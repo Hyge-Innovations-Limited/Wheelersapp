@@ -96,6 +96,9 @@ export type RideOffer = {
   groupMembers?: GroupSeat[];
   /** People, luggage, pet and the rider's note. Absent: booked without them. */
   tripDetails?: TripDetails;
+  /** Bid again on a search that ended (lib/late-bids.ts): its bid says so to the server; no clock, places are areas. */
+  late?: boolean;
+  yourLastBidNgn?: number;
 };
 
 export type GroupSeat = {
@@ -525,7 +528,9 @@ export function hydrateBidRecords(
     if (rec.status === 'CANCELLED' || rec.ride?.status === 'COMPLETED' || rec.ride?.status === 'CANCELLED') {
       // A card that already says how it ended ("Rider cancelled", "Not chosen")
       // stays until it expires like any ended card; a reconnect made it vanish.
-      if (local && !local.outcome) {
+      // A bid sent on a search that had ended is still with the rider.
+      const lateWaiting = local?.offer.late === true && rec.status === 'PENDING' && rec.ride?.status === 'CANCELLED';
+      if (local && !local.outcome && !lateWaiting) {
         if (pendingBids === prev.pendingBids) pendingBids = { ...pendingBids };
         delete pendingBids[rec.rideId];
       }
@@ -834,7 +839,7 @@ export function pruneExpiredBids(prev: DriverSessionState, now: number = Date.no
     offers: harvested.offers,
     missedOffers: harvested.missedOffers,
     currentOffer:
-      base.currentOffer && !harvested.offers.some((o) => o.rideId === base.currentOffer?.rideId)
+      base.currentOffer && !base.currentOffer.late && !harvested.offers.some((o) => o.rideId === base.currentOffer?.rideId)
         ? null
         : base.currentOffer,
   };

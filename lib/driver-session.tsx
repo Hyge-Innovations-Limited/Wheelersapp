@@ -52,6 +52,7 @@ import { seatOf, updateSeat } from '@/lib/driver-group';
 import { playBidAlertChime } from '@/lib/sounds';
 import { drainRecordingUploads, recordingRideId, startTripRecording, stopTripRecording } from '@/lib/trip-recorder';
 import { createReconnectBackoff } from '@/lib/reconnect-backoff';
+import { lateRequest, type EndedRequest } from '@/lib/late-bids';
 import { estimateEtaSeconds, haversineKm } from '@/lib/geo';
 import { applyWalletLive, noteSocketClosed, noteSocketOpened, onWalletUpdated } from '@/lib/wallet-live';
 import { invalidateCached } from '@/lib/cache-store';
@@ -141,6 +142,8 @@ type DriverSessionContextValue = {
   rateRider: (rideId: string, riderId: string, rating: number) => Promise<void>;
   /** Open one of the queued requests. */
   selectOffer: (rideId: string) => void;
+  /** Open an ended request to bid on it again (it is not put in the queue). */
+  openLateRequest: (request: EndedRequest) => boolean;
   /** Close the open request without rejecting it — it stays in the queue. */
   closeOffer: () => void;
   arriveAtPickup: (rideId: string) => Promise<void>;
@@ -189,6 +192,7 @@ const defaultContext: DriverSessionContextValue = {
   acceptRide: async (_rideId: string, _counterOfferNgn?: number) => { throw new Error('Driver session unavailable.'); },
   bidOnSeat: async () => { throw new Error('Driver session unavailable.'); },
   selectOffer: (_rideId: string) => {},
+  openLateRequest: () => false,
   closeOffer: () => {},
   rejectRide: async () => { throw new Error('Driver session unavailable.'); },
   cancelTrip: async () => { throw new Error('Driver session unavailable.'); },
@@ -803,6 +807,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         vehicleModel: 'N/A',
         etaSeconds,
         agreedFareNgn: amountNgn,
+        ...(offer.late ? { late: true } : {}),
       });
 
       // Remember the bid past the offer card's 30s life — the rider has
@@ -967,6 +972,13 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   // in, so tapping a stale card removed it instead of opening it.
   const selectOffer = useCallback((rideId: string) => {
     setSession((prev) => selectOfferState(prev, rideId));
+  }, []);
+
+  const openLateRequest = useCallback((request: EndedRequest) => {
+    const offer = lateRequest(request, Date.now());
+    if (!offer) return false;
+    setSession((prev) => ({ ...prev, currentOffer: offer }));
+    return true;
   }, []);
 
   const closeOffer = useCallback(() => {
@@ -1258,6 +1270,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       dismissMissedOffer,
       rateRider,
       selectOffer,
+      openLateRequest,
       closeOffer,
       arriveAtPickup,
       faceScanResult,
@@ -1287,6 +1300,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       dismissMissedOffer,
       rateRider,
       selectOffer,
+      openLateRequest,
       closeOffer,
       arriveAtPickup,
       faceScanResult,

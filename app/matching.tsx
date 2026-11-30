@@ -31,6 +31,7 @@ import {
   naira,
   rider,
 } from "@/components/rider/kit";
+import { LateOfferCard, useLateOffer } from "@/components/rider/late-offer-card";
 import { OfferCard } from "@/components/rider/offer-card";
 import { PaySheet } from "@/components/rider/pay-sheet";
 import {
@@ -190,6 +191,7 @@ export default function MatchingScreen() {
   const suggestedNgn = currentRide?.suggestedFareNgn;
   const minOfferNgn = currentRide?.minOfferNgn ?? 100;
   const timedOut = currentRide?.bidTimeout === true;
+  const { late, clear: clearLate } = useLateOffer(timedOut);
   const confirming = status === "matching" && Boolean(currentRide?.driver);
   const requestFailed = requestSettled && !currentRide && pendingSearch === null;
   const destination = itinerary.stops[itinerary.stops.length - 1];
@@ -878,6 +880,8 @@ export default function MatchingScreen() {
               ) : null}
             </RCard>
           ) : null}
+
+          {late ? <LateOfferCard late={late} leave={handleCloseFinished} onDone={clearLate} /> : null}
 
           {retryPrices.length > 0 ? (
             <RCard tone="ink" style={styles.retryCard}>

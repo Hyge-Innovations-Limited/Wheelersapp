@@ -9,6 +9,7 @@ export const DRIVER_NEWS_PUSH_TYPES: readonly string[] = [
   'bid_declined',
   'ride:bid_lost',
   'ride:bid_timeout',
+  'ride:late_reopened',
   'ride:rider_paying',
   'ride:rider_paying_ended',
   'ride:rider_paid',

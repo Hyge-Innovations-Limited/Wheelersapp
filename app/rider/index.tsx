@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandLogo } from "@/components/brand-logo";
 import { LiveMap } from "@/components/live-map";
 import { naira, rider, RText } from "@/components/rider/kit";
+import { LateOfferCard, useLateOffer } from "@/components/rider/late-offer-card";
 import { NinSheet } from "@/components/rider/nin-sheet";
 import type { ScheduledRide } from "@/lib/api";
 import { useEmailGate } from "@/lib/email-gate";
@@ -181,6 +182,8 @@ export default function RiderHomeScreen() {
     liveStatus === "requesting" || liveStatus === "bidding" || liveStatus === "matching";
   const rideIsOn = liveStatus === "matched" || liveStatus === "active";
   const liveRide = currentRide && (rideIsSearching || rideIsOn) ? currentRide : null;
+
+  const { late, clear: clearLate } = useLateOffer(!liveRide);
 
   const openLiveRide = () => {
     if (!liveRide) return;
@@ -441,6 +444,8 @@ export default function RiderHomeScreen() {
                     <Ionicons color={colors.onInkMuted} name="chevron-forward" size={18} />
                   </Pressable>
                 ) : null}
+
+                {late ? <LateOfferCard late={late} onDone={clearLate} /> : null}
 
                 {scheduled ? (
                   <Pressable

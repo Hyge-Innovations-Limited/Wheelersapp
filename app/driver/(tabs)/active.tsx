@@ -1,9 +1,12 @@
 import { Href, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppScreen } from '@/components/app-screen';
 import { AppText, OnLight } from '@/components/app-text';
+import { DriverEndedList } from '@/components/driver-ended-list';
 import { DriverRequestFeed } from '@/components/driver-request-feed';
+import { useEndedRequests } from '@/hooks/use-ended-requests';
 import { useDriverSession } from '@/lib/driver-session';
 import { useResponsive } from '@/lib/responsive';
 import { theme } from '@/theme';
@@ -32,6 +35,10 @@ export default function DriverActiveScreen() {
   const { session } = useDriverSession();
   const responsive = useResponsive();
 
+  const ended = useEndedRequests();
+  const [side, setSide] = useState<'live' | 'ended'>('live');
+  const onEnded = ended.enabled && side === 'ended';
+
   const currentRide = session.currentRide;
   const tripScreen = tripScreenFor(session.status);
   const liveCount =
@@ -39,8 +46,9 @@ export default function DriverActiveScreen() {
     Object.values(session.pendingBids).filter((bid) => !bid.outcome).length;
   const showFeed =
     liveCount > 0 ||
-    Object.keys(session.pendingBids).length > 0 ||
-    session.missedOffers.length > 0;
+    // What the Ended side has is there; the rest stays here.
+    Object.values(session.pendingBids).some((bid) => bid.outcome && !ended.all.has(bid.offer.rideId)) ||
+    session.missedOffers.some((entry) => !ended.all.has(entry.offer.rideId));
 
   return (
     <AppScreen
@@ -76,7 +84,27 @@ export default function DriverActiveScreen() {
         </OnLight>
       ) : null}
 
-      {!showFeed && !currentRide ? (
+      {ended.enabled ? (
+        <View style={styles.sides}>
+          {([['live', `Live ${liveCount}`], ['ended', `Ended ${ended.items.length}`]] as const).map(([key, label]) => {
+            const on = (key === 'ended') === onEnded;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                key={key}
+                onPress={() => setSide(key)}
+                style={[styles.side, on && styles.sideOn]}>
+                <AppText variant="label" color={on ? theme.colors.white : theme.colors.muted}>{label}</AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {onEnded ? (
+        <DriverEndedList dismiss={ended.dismiss} items={ended.items} />
+      ) : !showFeed && !currentRide ? (
         <View style={styles.emptyWrap}>
           <AppText variant="h3" style={styles.emptyTitle}>Nothing in flight</AppText>
           <AppText variant="body" color={theme.colors.muted} style={styles.emptyText}>
@@ -86,7 +114,7 @@ export default function DriverActiveScreen() {
           </AppText>
         </View>
       ) : (
-        <DriverRequestFeed fullHeight />
+        <DriverRequestFeed fullHeight onEnded={ended.all} />
       )}
     </AppScreen>
   );
@@ -113,6 +141,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.md,
     ...theme.shadows.card,
+  },
+  sides: {
+    flexDirection: 'row',
+    gap: 4,
+    padding: 4,
+    borderRadius: 16,
+    backgroundColor: '#F1EADB',
+  },
+  side: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sideOn: {
+    backgroundColor: theme.colors.black,
   },
   tripCopy: {
     flex: 1,

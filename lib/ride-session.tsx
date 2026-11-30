@@ -44,6 +44,7 @@ import { invalidateWalletCache } from '@/lib/wallet-overview';
 import { applyWalletLive, noteSocketClosed, noteSocketOpened, onWalletUpdated } from '@/lib/wallet-live';
 import { invalidateCached } from '@/lib/cache-store';
 import { emitCallEvent, isCallMessage } from '@/lib/live-call/events';
+import { lateOfferArrived } from '@/lib/late-bids';
 import { isDriverApp } from '@/lib/app-variant';
 import { carryDriver, reconcileSearch, restoredRideFrom, serverAnswerFrom, waitingFields } from '@/lib/rider-active-ride';
 import { DEFAULT_WAITING, parseWaiting, type WaitingInfo } from '@/lib/waiting';
@@ -258,6 +259,8 @@ type RideSessionContextValue = {
   /** One Live call message (call:start, call:signal…) on this session's socket. */
   sendCallMessage: (type: string, payload: Record<string, unknown>) => Promise<void>;
   clearRide: () => void;
+  /** Read the rider's ride from the server again (a search they reopened). */
+  restoreRide: () => Promise<void>;
   /** The pay sheet opened or closed for one driver. Fire and forget; never throws, never shows anything. */
   notifyPaySheet: (driverId: string, open: boolean) => void;
 };
@@ -325,6 +328,7 @@ const defaultContext: RideSessionContextValue = {
   },
   sendCallMessage: async () => { throw new Error('Not connected.'); },
   clearRide: () => undefined,
+  restoreRide: async () => undefined,
   notifyPaySheet: () => undefined,
   sendWaiting: async () => {
     throw new Error('Not available right now.');
@@ -647,6 +651,12 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       // arriving here too would be handled twice.
       if (isCallMessage(type, payload)) {
         if (!isDriverApp) emitCallEvent(type, payload);
+        return;
+      }
+
+      // A driver bid on their ended search: whoever shows it reads it.
+      if (type === 'ride:late_offer') {
+        if (!isDriverApp) lateOfferArrived();
         return;
       }
 
@@ -1904,6 +1914,14 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const restoreRide = useCallback(async () => {
+    await restoreActiveRideRef.current();
+    if (currentRideRef.current) return;
+    // A dropped read: once more, so a search that is running does not sit unseen.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await restoreActiveRideRef.current();
+  }, []);
+
   // The waiting meter's terms and the server's clock (once, when the driver arrives): GET /rides/active.
   refreshWaitingRef.current = async () => {
     if (isDriverApp || !isBackendConfigured()) return;
@@ -2064,6 +2082,7 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       sendChatMessage,
       sendCallMessage,
       clearRide,
+      restoreRide,
       notifyPaySheet,
       sendWaiting,
     }),
@@ -2074,6 +2093,7 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       submitRating,
       chatMessages,
       clearRide,
+      restoreRide,
       connectionState,
       counterOffer,
       updateOffer,

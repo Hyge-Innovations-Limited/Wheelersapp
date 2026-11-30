@@ -209,6 +209,11 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
     void routeRiderRide(data.type, typeof data.rideId === 'string' ? data.rideId : undefined, navigate);
     return;
   }
+  // A driver can take their ended search: Home, where the card is.
+  if (!isDriverApp && data?.type === 'ride:late_offer') {
+    navigate('/rider');
+    return;
+  }
   // Booked ("Driver found!"), possibly by auto-accept while the app was
   // away: the trip screen.
   if (!isDriverApp && data?.type === 'ride:matched') {
