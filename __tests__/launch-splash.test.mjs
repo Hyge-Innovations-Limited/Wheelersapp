@@ -21,18 +21,14 @@ const { nativeSplashOf, slowLaunchStep, launchArrived, onLaunchArrived } = creat
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
 test("what each build's own splash shows", () => {
-  const ios = (version) => nativeSplashOf({ os: 'ios', apiLevel: 0, version });
+  const ios = (version) => nativeSplashOf({ os: 'ios', version });
   assert.equal(ios('1.0.8'), 'w');
   assert.equal(ios('1.0.9'), 'w-and-line');
   assert.equal(ios('1.0.10'), 'w-and-line');
   assert.equal(ios('1.1.0'), 'w-and-line');
-  const android = (version, apiLevel = 34) => nativeSplashOf({ os: 'android', apiLevel, version });
-  assert.equal(android('1.0.8'), 'w');
-  assert.equal(android('1.0.9'), 'line-at-bottom', 'the line is at the bottom: not drawn under the W too');
-  assert.equal(android('1.0.9', 30), 'w', 'Android 11 and older never showed the bottom line');
-  assert.equal(android('1.0.10'), 'w');
-  assert.equal(android('1.1.0'), 'w');
-  assert.equal(android(null), 'line-at-bottom', 'not known: never drawn over');
+  for (const version of ['1.0.8', '1.0.9', '1.0.10', null]) {
+    assert.equal(nativeSplashOf({ os: 'android', version }), 'leave', 'Android keeps its own splash: nothing is drawn over it');
+  }
 });
 
 test('a slow launch goes to sign in only with no login on the phone', () => {

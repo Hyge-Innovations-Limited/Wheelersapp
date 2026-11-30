@@ -1,19 +1,17 @@
 /**
- * The launch splash, T2 (Timi, 30 Nov 2026): orange, the W in the middle, "Your price. Your ride. Your safety." under
- * it. The app draws it over the phone's own splash, from the same pictures at the same size, so the W never moves and
- * only the line fades in where the phone's splash has none. Then it leaves into home (components/launch-splash.tsx).
+ * The launch splash, T2 (Timi, 30 Nov 2026), on iPhone: orange, the W in the middle, "Your price. Your ride. Your
+ * safety." under it. The app draws it over the phone's own splash, from the same pictures at the same size, so the W
+ * never moves and only the line fades in where the phone's splash has none. Then it leaves into home
+ * (components/launch-splash.tsx).
  *
- * What the phone's own splash shows was fixed when its build was made:
- *   up to 1.0.8          the W alone
- *   1.0.9, iPhone        the W with the line under it (expo-splash-screen ios.image)
- *   1.0.9, Android 12+   the W, and the line at the bottom (withSplashBranding): drawing the line under the W would
- *                        show it in two places, so those phones keep the phone's splash as it is
- *   1.0.10 on            iPhone as 1.0.9; Android the W alone
+ * Android keeps the phone's own splash, untouched (the W, and from 1.0.9 the line at the bottom): drawing the line under
+ * the W there was tried on 14 Nov and showed as a second splash.
  *
- * No phone APIs here, so the rules can be tested on their own.
+ * What an iPhone's own splash shows was fixed when its build was made: up to 1.0.8 the W alone, from 1.0.9 the W with
+ * the line under it. No phone APIs here, so the rules can be tested on their own.
  */
 
-export type NativeSplash = "w" | "w-and-line" | "line-at-bottom";
+export type NativeSplash = "w" | "w-and-line" | "leave";
 
 function parts(version: string | null): [number, number, number] | null {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
@@ -27,13 +25,11 @@ function atLeast(version: [number, number, number], wanted: [number, number, num
   return true;
 }
 
-/** What this phone's own splash shows. Not known on Android 12+: taken as the one the app must not draw over. */
-export function nativeSplashOf(input: { os: string; apiLevel: number; version: string | null }): NativeSplash {
+/** What this phone's own splash shows; "leave": the app draws nothing over it. */
+export function nativeSplashOf(input: { os: string; version: string | null }): NativeSplash {
+  if (input.os !== "ios") return "leave";
   const version = parts(input.version);
-  if (input.os === "ios") return !version || atLeast(version, [1, 0, 9]) ? "w-and-line" : "w";
-  if (input.apiLevel < 31) return "w"; // the bottom spot is Android 12's
-  if (!version) return "line-at-bottom";
-  return atLeast(version, [1, 0, 9]) && !atLeast(version, [1, 0, 10]) ? "line-at-bottom" : "w";
+  return !version || atLeast(version, [1, 0, 9]) ? "w-and-line" : "w";
 }
 
 /** A dot breathes under the line once the launch has taken this long. */

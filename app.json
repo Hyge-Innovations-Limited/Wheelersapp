@@ -77,6 +77,12 @@
         }
       ],
       [
+        "./plugins/withSplashBranding",
+        {
+          "image": "./assets/images/splash-branding.png"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-logo.png",

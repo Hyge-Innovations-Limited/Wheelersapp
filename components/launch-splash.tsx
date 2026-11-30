@@ -18,7 +18,7 @@ function installedVersion(): string | null {
   }
 }
 
-const NATIVE = nativeSplashOf({ os: Platform.OS, apiLevel: Platform.OS === "android" ? Number(Platform.Version) : 0, version: installedVersion() });
+const NATIVE = nativeSplashOf({ os: Platform.OS, version: installedVersion() });
 
 /** The W, and the W with the line under it: the same W in the same place (119 pt, dead centre) in both. */
 export function SplashArt({ lineOpacity, onReady }: { lineOpacity: Animated.Value | number; /** Once for each picture. */ onReady?: () => void }) {
@@ -43,7 +43,7 @@ export function SplashArt({ lineOpacity, onReady }: { lineOpacity: Animated.Valu
 
 /** Over every screen while the app opens, then gone for the rest of the run. See lib/launch-splash.ts. */
 export function LaunchSplash() {
-  const [gone, setGone] = useState(NATIVE === "line-at-bottom");
+  const [gone, setGone] = useState(NATIVE === "leave");
   const [slow, setSlow] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const line = useRef(new Animated.Value(NATIVE === "w-and-line" ? 1 : 0)).current;
