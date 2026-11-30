@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -54,6 +55,8 @@ export default function DriverActiveTripScreen() {
   const insets = useSafeAreaInsets();
   const ride = session.currentRide;
   useGroupRideScreen(ride);
+  // Only the screen in front moves the driver: one left underneath did too, so a second copy slid in over the trip.
+  const focused = useIsFocused();
 
   // Road from the driver's position to the drop-off, refreshed as they move —
   // the planned route (when it exists at all) starts at the pickup, not here.
@@ -81,7 +84,7 @@ export default function DriverActiveTripScreen() {
 
   useEffect(() => {
     if (!ride) {
-      router.replace('/driver/(tabs)/home' as Href);
+      if (focused) router.replace('/driver/(tabs)/home' as Href);
       return;
     }
 
@@ -92,13 +95,13 @@ export default function DriverActiveTripScreen() {
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [ride, router]);
+  }, [focused, ride, router]);
 
   useEffect(() => {
-    if (session.status === 'completed') {
+    if (focused && session.status === 'completed') {
       router.replace('/driver/payout' as Href);
     }
-  }, [session.status, router]);
+  }, [focused, session.status, router]);
 
   // Fit map to show route
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
@@ -39,6 +40,8 @@ export default function DriverNavigationScreen() {
   const responsive = useResponsive();
   const ride = session.currentRide;
   useGroupRideScreen(ride);
+  // Only the screen in front moves the driver: one left underneath did too, so a second copy slid in over the trip.
+  const focused = useIsFocused();
   const mapRef = useRef<MapView>(null);
   // Back after a while away: the map is built afresh, with its blue dot and markers.
   const mapRevival = useMapRevival();
@@ -64,26 +67,26 @@ export default function DriverNavigationScreen() {
   }, [currentLocation, ride, sendGps]);
 
   useEffect(() => {
-    if (!ride) {
+    if (focused && !ride) {
       router.replace('/driver/(tabs)/home' as Href);
     }
-  }, [ride, router]);
+  }, [focused, ride, router]);
 
   // Booked: the face scan first (once per check; the Arrived button brings it back).
   const faceDue = faceScanDue(ride);
   const openedCheckRef = useRef<string | null>(null);
   useEffect(() => {
     const checkId = ride?.faceCheck?.checkId;
-    if (!faceDue || !checkId || openedCheckRef.current === checkId) return;
+    if (!focused || !faceDue || !checkId || openedCheckRef.current === checkId) return;
     openedCheckRef.current = checkId;
     router.push('/driver/face-check' as Href);
-  }, [faceDue, ride?.faceCheck?.checkId, router]);
+  }, [focused, faceDue, ride?.faceCheck?.checkId, router]);
 
   useEffect(() => {
-    if (session.status === 'arrived') {
+    if (focused && session.status === 'arrived') {
       router.replace('/driver/arrived' as Href);
     }
-  }, [session.status, router]);
+  }, [focused, session.status, router]);
 
   // Fit map to show driver + pickup
   useEffect(() => {

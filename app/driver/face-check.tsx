@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -38,11 +39,13 @@ export default function DriverFaceCheckScreen() {
   const [now, setNow] = useState(Date.now());
   const running = useRef(false);
 
-  // Passed (here or by the socket), or the ride is gone: back to the trip.
+  // Passed (here or by the socket), or the ride is gone: back to the trip screen under this one, which goes home when
+  // there is no ride. Back, never a new one: replacing this screen left two of them, one over the other.
+  const focused = useIsFocused();
+  const over = !ride || !check;
   useEffect(() => {
-    if (!ride) router.replace('/driver/(tabs)/home' as Href);
-    else if (!check) router.replace('/driver/navigation' as Href);
-  }, [ride, check, router]);
+    if (focused && over) router.dismissTo('/driver/navigation' as Href);
+  }, [focused, over, router]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);

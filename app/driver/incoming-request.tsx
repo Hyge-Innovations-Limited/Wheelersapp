@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -217,19 +218,21 @@ export default function IncomingRequestScreen() {
   // If the request is gone (taken, cancelled, expired), pop back to the list —
   // unless we are transitioning into the trip, where the navigation screen
   // takes over and a back() here would race the replace().
+  // Only while this screen is in front: left underneath, it took the driver back off the trip.
+  const focused = useIsFocused();
   useEffect(() => {
-    if (!offer && session.status !== 'navigating') {
+    if (focused && !offer && session.status !== 'navigating') {
       router.back();
     }
-  }, [offer, session.status, router]);
+  }, [focused, offer, session.status, router]);
 
   // Navigate forward when ride is accepted
   useEffect(() => {
-    if (session.status === 'navigating') {
+    if (focused && session.status === 'navigating') {
       void stopRideRequestSound();
       router.replace('/driver/navigation' as Href);
     }
-  }, [session.status, router]);
+  }, [focused, session.status, router]);
 
   const handleAccept = async () => {
     if (!offer || bidSent) return;

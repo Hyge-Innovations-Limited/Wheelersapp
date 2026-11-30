@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -35,6 +36,8 @@ export default function DriverArrivedScreen() {
   const responsive = useResponsive();
   const ride = session.currentRide;
   useGroupRideScreen(ride);
+  // Only the screen in front moves the driver: one left underneath did too, so a second copy slid in over the trip.
+  const focused = useIsFocused();
 
   // Only until the server's arrival time comes with the ride (an older server, or the first seconds).
   const arrivedAtRef = useRef(Date.now());
@@ -59,7 +62,7 @@ export default function DriverArrivedScreen() {
 
   useEffect(() => {
     if (!ride) {
-      router.replace('/driver/(tabs)/home' as Href);
+      if (focused) router.replace('/driver/(tabs)/home' as Href);
       return;
     }
 
@@ -67,13 +70,13 @@ export default function DriverArrivedScreen() {
     tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [ride, router]);
+  }, [focused, ride, router]);
 
   useEffect(() => {
-    if (session.status === 'active') {
+    if (focused && session.status === 'active') {
       router.replace('/driver/active-trip' as Href);
     }
-  }, [session.status, router]);
+  }, [focused, session.status, router]);
 
   if (!ride) return null;
 
@@ -263,6 +266,9 @@ export default function DriverArrivedScreen() {
 
 const styles = StyleSheet.create({
   cancelLink: {
+    // As tall as the button that takes its place after the free minutes: the screen must not jump.
+    minHeight: 56,
+    justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: 12,
   },

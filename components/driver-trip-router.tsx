@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, usePathname, useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 
@@ -88,7 +89,8 @@ export function DriverTripRouter() {
 export function useGroupRideScreen(ride: { group?: unknown } | null | undefined): void {
   const router = useRouter();
   const grouped = Boolean(ride?.group);
+  const focused = useIsFocused();
   useEffect(() => {
-    if (grouped) router.replace('/driver/group-trip' as Href);
-  }, [grouped, router]);
+    if (focused && grouped) router.replace('/driver/group-trip' as Href);
+  }, [focused, grouped, router]);
 }

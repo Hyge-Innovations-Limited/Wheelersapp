@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -79,20 +80,21 @@ export default function PendingBidScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  // The moment this bid becomes a trip, hand over to the trip screens.
+  // The moment this bid becomes a trip, hand over to the trip screens. Only while this screen is in front.
+  const focused = useIsFocused();
   useEffect(() => {
-    if (!tripIsThisRide || !tripScreen || routedRef.current) return;
+    if (!focused || !tripIsThisRide || !tripScreen || routedRef.current) return;
     routedRef.current = true;
     router.replace(tripScreen);
-  }, [tripIsThisRide, tripScreen, router]);
+  }, [focused, tripIsThisRide, tripScreen, router]);
 
   // The bid is gone and it did not become our trip: the rider cancelled,
   // picked someone else, or the request timed out. Nothing to show.
   useEffect(() => {
-    if (bid || tripIsThisRide) return;
+    if (!focused || bid || tripIsThisRide) return;
     if (router.canGoBack()) router.back();
     else router.replace('/driver/(tabs)/home' as Href);
-  }, [bid, tripIsThisRide, router]);
+  }, [focused, bid, tripIsThisRide, router]);
 
   // A stale card is the whole reason this page exists: the socket can miss the
   // match while the app is backgrounded. Ask the backend once on open, and

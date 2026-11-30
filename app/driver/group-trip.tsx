@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -72,11 +73,13 @@ export default function DriverGroupTripScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  // Gone (cancelled, or not a group ride after all): back to the map.
+  // Gone (cancelled, or not a group ride after all): back to the map. Only the screen in front moves the driver.
+  const focused = useIsFocused();
   useEffect(() => {
+    if (!focused) return;
     if (!ride) router.replace('/driver/(tabs)/home' as Href);
     else if (!group && session.status !== 'completed') router.replace('/driver/(tabs)/home' as Href);
-  }, [ride, group, session.status, router]);
+  }, [focused, ride, group, session.status, router]);
 
   // The trip's position, every 10 s at most (the provider already throttles).
   useEffect(() => {
