@@ -11,6 +11,7 @@ import { PriceTalk } from "@/components/rider/scene-extras";
 import { WheelersWordmark } from "@/components/wheelers-wordmark";
 import { brand } from "@/constants/brand";
 import { isDriverApp, publicEntryRoute, takeEntryRoute } from "@/lib/app-variant";
+import { useSignedInRescue } from "@/hooks/use-signed-in-rescue";
 import { readPendingCode } from "@/lib/rider-sign-in-state";
 import { theme } from "@/theme";
 
@@ -18,6 +19,7 @@ import { theme } from "@/theme";
 export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  useSignedInRescue(!isDriverApp);
   // Read once: a change of side may have asked for a particular screen to open on.
   const [entry] = useState(takeEntryRoute);
 

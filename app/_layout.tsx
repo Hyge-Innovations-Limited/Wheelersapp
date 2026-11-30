@@ -33,7 +33,9 @@ import { Text, TextInput } from "react-native";
 
 import { AppLockOverlay, AppLockProvider } from "@/lib/app-lock";
 import { AuthProvider, useAuth } from "@/lib/auth";
+import { LaunchSplash } from "@/components/launch-splash";
 import { SessionKeeper } from "@/components/session-keeper";
+import { launchArrived } from "@/lib/launch-splash";
 import { LocationProvider } from "@/lib/location";
 import { AppNotificationsProvider } from "@/lib/notifications";
 import { InterstateRequestsProvider } from "@/lib/interstate-requests-context";
@@ -99,6 +101,7 @@ export default function RootLayout() {
           </LocationProvider>
         </AuthProvider>
       </ThemeProvider>
+      <LaunchSplash />
     </GestureHandlerRootView>
   );
 }
@@ -116,7 +119,11 @@ function ThemedLayout() {
     return () => setPushFallbackNavigator(null);
   }, []);
   useEffect(() => {
-    if (pathname !== "/" && pathname !== "/splash") releasePushHoldAndNavigate();
+    if (pathname === "/" || pathname === "/splash") return;
+    releasePushHoldAndNavigate();
+    // The net under transitionEnd: the launch splash never stays over a screen that is there.
+    const timer = setTimeout(launchArrived, 2500);
+    return () => clearTimeout(timer);
   }, [pathname]);
 
   return (
@@ -133,6 +140,7 @@ function ThemedLayout() {
           transitionEnd: (event) => {
             if (event.data.closing || route.name === "index" || route.name === "splash") return;
             void SplashScreen.hideAsync().catch(() => undefined);
+            launchArrived();
           },
         })}
         screenOptions={{

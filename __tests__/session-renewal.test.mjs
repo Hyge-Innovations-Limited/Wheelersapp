@@ -50,9 +50,13 @@ test('over a day old: swapped for a fresh 30-day login and stored', async () => 
   assert.equal(loginTimes(fresh).endsAt - loginTimes(fresh).issuedAt, 30 * DAY * 1000);
 });
 
-test('expired: ended without asking the server', async () => {
-  const { d } = deps(token(31 * DAY), async () => assert.fail('no call'));
-  assert.equal(await renewSessionIfDue(d), 'ended');
+test("expired by the phone's clock: only the server saying so ends it (the clock may be wrong)", async () => {
+  const refused = deps(token(31 * DAY), async () => { throw Object.assign(new Error('expired'), { status: 401 }); });
+  assert.equal(await renewSessionIfDue(refused.d), 'ended');
+  const offline = deps(token(31 * DAY), async () => { throw new Error('Network request failed'); });
+  assert.equal(await renewSessionIfDue(offline.d), 'offline');
+  const wrongClock = deps(token(31 * DAY), async () => ({ accessToken: token(0) }));
+  assert.equal(await renewSessionIfDue(wrongClock.d), 'renewed');
 });
 
 test('the server refuses (signed out elsewhere, deleted): ended', async () => {

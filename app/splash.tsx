@@ -4,9 +4,11 @@ import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import * as NativeSplash from "expo-splash-screen";
-import { Animated, Image, Pressable, StyleSheet, View, useColorScheme } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { BrandLogo } from "@/components/brand-logo";
+import { SplashArt } from "@/components/launch-splash";
+import { getCurrentProfile } from "@/lib/api";
+import { launchArrived, slowLaunchStep } from "@/lib/launch-splash";
 
 import {
   appVariant,
@@ -18,10 +20,14 @@ import {
 import { useAuth } from "@/lib/auth";
 import {
   clearLogoutPending,
+  clearStoredAuthState,
   getAuthenticatedRoute,
+  getPostLoginRoute,
+  persistAuthenticatedRole,
   readLogoutPending,
   readStoredAuthState,
   type AuthenticatedRoute,
+  type StoredAuthState,
 } from "@/lib/auth-state";
 import { resolvePostAuthRoute, type PostAuthRoute } from "@/lib/post-auth";
 import { prefetchRiderHistory } from "@/lib/rider-history";
@@ -42,8 +48,7 @@ const MIN_SPLASH_MS = 900;
 const SPLASH_SAFETY_NET_MS = 2500;
 
 /**
- * ONE splash, always. The JS screen continues the native frame it was handed
- * and nothing is drawn over it.
+ * ONE splash, always: components/launch-splash.tsx carries the native frame on, the W unmoved, until home is in place.
  *
  * There used to be a second act: 350ms after the native splash had already
  * been seen, a randomly chosen colour treatment faded in on top. Two of the
@@ -60,6 +65,19 @@ const EFFECTIVE_MIN_SPLASH_MS = __DEV__ ? 0 : MIN_SPLASH_MS;
 function prefetchHomeData(getAccessToken: () => Promise<string | null | undefined>) {
   void prefetchRiderHistory(getAccessToken);
   void prefetchWalletOverview(getAccessToken);
+}
+
+/** A login with no saved role: who they are, from the server; not reachable: the side the app opened on. */
+async function restoreRole(token: string): Promise<StoredAuthState> {
+  const side = appVariant === "driver" ? "DRIVER" : "RIDER";
+  const profile = await Promise.race([
+    getCurrentProfile({ accessToken: token }).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+  ]);
+  const role = profile?.user.role;
+  const known = role === "DRIVER" || role === "RIDER" ? role : side;
+  // Not saved this time: asked again at the next launch.
+  return persistAuthenticatedRole(known).catch(() => ({ role: known, onboardingComplete: true, onboardingRoute: getPostLoginRoute(known) }));
 }
 
 export default function SplashScreen() {
@@ -103,7 +121,10 @@ export default function SplashScreen() {
     // frame is not pixel-identical to the baked one — as a second splash. The
     // root layout hides it when the destination's transition has ENDED. This
     // is only the net under that: a launch must never sit on a splash forever.
-    setTimeout(() => void NativeSplash.hideAsync().catch(() => undefined), SPLASH_SAFETY_NET_MS);
+    setTimeout(() => {
+      void NativeSplash.hideAsync().catch(() => undefined);
+      launchArrived();
+    }, SPLASH_SAFETY_NET_MS);
   }
 
   function navigate(href: SplashRoute) {
@@ -134,6 +155,8 @@ export default function SplashScreen() {
 
     void (async () => {
       if (await readLogoutPending()) {
+        // Signing out was cut short (the app was closed): finish it, so nothing signs them back in.
+        await clearStoredAuthState();
         await clearLogoutPending();
         if (!cancelled && !hasNavigated.current) {
           navigate(publicEntryRoute);
@@ -141,8 +164,20 @@ export default function SplashScreen() {
         return;
       }
 
-      const storedAuthState = await readStoredAuthState();
+      let storedAuthState = await readStoredAuthState();
       if (cancelled || hasNavigated.current) return;
+
+      if (!storedAuthState) {
+        const token = await getAccessToken();
+        if (cancelled || hasNavigated.current) return;
+        if (!token) {
+          navigate(publicEntryRoute);
+          return;
+        }
+        // A login is on the phone: never to sign in.
+        storedAuthState = await restoreRole(token);
+        if (cancelled || hasNavigated.current) return;
+      }
 
       // Signed in on one side with the app started on the other (the side is
       // read once, at start): restart on the side the account belongs to.
@@ -190,185 +225,55 @@ export default function SplashScreen() {
         return;
       }
 
-      if (storedAuthState) {
-        const route = getAuthenticatedRoute(storedAuthState);
-        if (route === "/rider") {
-          prefetchHomeData(getAccessToken);
-          thenRef.current = await takePlace("rider");
-          if (cancelled || hasNavigated.current) return;
-        }
-        navigate(route);
-        return;
+      const route = getAuthenticatedRoute(storedAuthState);
+      if (route === "/rider") {
+        prefetchHomeData(getAccessToken);
+        thenRef.current = await takePlace("rider");
+        if (cancelled || hasNavigated.current) return;
       }
-
-      // No stored state — check if we have a valid token
-      const token = await getAccessToken();
+      navigate(route);
+    })().catch(async () => {
+      // Something on the phone could not be read: still never sign-in for someone with a login.
+      const token = await getAccessToken().catch(() => null);
       if (cancelled || hasNavigated.current) return;
-
-      if (!token) {
-        navigate(publicEntryRoute);
-        return;
-      }
-
-      // Have a token but no state — go to role selection to restore
-      navigate(publicEntryRoute);
-    })();
+      if (!token) navigate(publicEntryRoute);
+      else if (appVariant === "driver") navigate(await resolvePostAuthRoute({ role: "DRIVER", onboardingComplete: true, onboardingRoute: "/driver/(tabs)/home" }, token).catch(() => "/driver/onboarding/pending" as const));
+      else navigate("/rider");
+    });
 
     return () => {
       cancelled = true;
     };
   }, [getAccessToken, isReady, router]);
 
-  // Fallback timer in case auth check takes too long
+  // Taking long: to sign in only when there is no login on the phone (it used to be everyone, signed in or not).
   useEffect(() => {
+    let live = true;
     const timer = setTimeout(() => {
-      if (!hasNavigated.current && !checkingDriver.current) {
-        navigate(publicEntryRoute);
-      }
+      void getAccessToken().catch(() => null).then((token) => {
+        const step = slowLaunchStep({ decided: hasNavigated.current, checkingDriver: checkingDriver.current, hasToken: Boolean(token) });
+        if (live && step === "sign-in") navigate(publicEntryRoute);
+      });
     }, EFFECTIVE_MIN_SPLASH_MS + 1200);
 
-    return () => clearTimeout(timer);
-  }, []);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [getAccessToken]);
 
-  return <SplashShell onContinue={() => navigate(publicEntryRoute)} />;
+  return <SplashShell />;
 }
 
 /**
- * One splash, three moods. The native splash is a constant frame — the tile
- * mark on brand orange — and this screen OPENS on that exact frame, so the
- * native→JS handoff is invisible (this is what killed the "splash shows
- * twice" effect: the old native wordmark was theme-fixed while JS
- * randomized, so half the launches visibly flipped). Only after the handoff
- * does the randomly chosen variant fade in — and one launch in three the
- * variant IS the orange frame, so nothing moves at all.
+ * Seen only under the launch splash (components/launch-splash.tsx), or when this route is opened again later in the
+ * run: the same picture. Nothing to tap: where they go is decided above, never by a stray touch.
  */
-const SPLASH_VARIANTS = [
-  {
-    key: "brand",
-    background: "#FF7700",
-    tile: false, // the screen is the tile — glyph only
-    glyph: "#FFF8EC",
-    name: "#FFF8EC",
-    statusBar: "light" as const,
-  },
-  {
-    key: "cream",
-    background: "#FFF8EC",
-    tile: true,
-    glyph: "#FFF8EC",
-    name: "#0D0D0D",
-    statusBar: "dark" as const,
-  },
-  {
-    key: "ink",
-    background: "#0D0D0D",
-    tile: true,
-    glyph: "#FFF8EC",
-    name: "#FFF8EC",
-    statusBar: "light" as const,
-  },
-];
-
-// The DRIVER tag under the name shows on the driver side of the one app.
-const IS_DRIVER = appVariant === "driver";
-
-/**
- * What the NATIVE splash of the binary this code ships in looks like. The JS
- * splash must open on that exact frame or the handoff reads as two splash
- * screens. Flip to 'brand' in the same commit as the next native build
- * (whose baked splash is the logo on #FF7700) — JS travels with binaries,
- * so this stays truthful.
- */
-const NATIVE_SPLASH_STYLE: "legacy-wordmark" | "brand" = "brand";
-
-const LEGACY_WORDMARKS = {
-  light: {
-    source: require("../assets/images/splash-wordmark-light.png"),
-    background: "#FEFAEF",
-  },
-  dark: {
-    source: require("../assets/images/splash-wordmark-dark.png"),
-    background: "#202020",
-  },
-};
-
-function SplashMark({ variant }: { variant: (typeof SPLASH_VARIANTS)[number] }) {
-  return (
-    <View style={styles.markWrap}>
-      <BrandLogo
-        size={120}
-        showTile={variant.tile}
-        tileColor="#FF7700"
-        glyphColor={variant.glyph}
-      />
-      <View style={styles.nameWrap}>
-        <AppNameText color={variant.name} />
-      </View>
-    </View>
-  );
-}
-
-function AppNameText({ color }: { color: string }) {
-  return (
-    <View style={styles.nameRow}>
-      <Animated.Text style={[styles.nameText, { color }]}>Wheelers</Animated.Text>
-      {IS_DRIVER ? (
-        <Animated.Text style={[styles.driverTag, { color }]}>DRIVER</Animated.Text>
-      ) : null}
-    </View>
-  );
-}
-
-function SplashBase() {
-  const scheme = useColorScheme();
-  if (NATIVE_SPLASH_STYLE === "brand") {
-    return (
-      <View style={[StyleSheet.absoluteFillObject, styles.center, { backgroundColor: "#FF7700" }]}>
-        <SplashMark variant={SPLASH_VARIANTS[0]} />
-      </View>
-    );
-  }
-  const legacy = scheme === "dark" ? LEGACY_WORDMARKS.dark : LEGACY_WORDMARKS.light;
-  return (
-    <View style={[StyleSheet.absoluteFillObject, styles.center, { backgroundColor: legacy.background }]}>
-      <Image
-        accessibilityIgnoresInvertColors
-        resizeMode="contain"
-        source={legacy.source}
-        style={styles.legacyWordmark}
-      />
-    </View>
-  );
-}
-
-function SplashShell({ onContinue }: { onContinue: () => void }) {
-  const scheme = useColorScheme();
-  const baseIsBrand = NATIVE_SPLASH_STYLE === "brand";
-
-  // No hideAsync here on purpose. The native splash stays up until the
-  // destination has mounted (see `go` above), so the launch shows exactly
-  // one splash: the one baked into the binary. What follows is only ever
-  // seen when this route is re-entered later — a logout, say — where no
-  // native splash is on screen to match.
-
+function SplashShell() {
   return (
     <View style={styles.root}>
-      {/* Matches whatever SplashBase paints, so the bar never fights it. */}
-      <StatusBar
-        style={baseIsBrand || scheme === "dark" ? "light" : "dark"}
-        backgroundColor={baseIsBrand ? "#FF7700" : undefined}
-      />
-
-      {/* The native splash frame, continued — pixel-matched to what THIS
-          binary bakes in, so the handoff is invisible. */}
-      <SplashBase />
-
-      <Pressable
-        accessibilityLabel="Continue"
-        accessibilityRole="button"
-        onPress={onContinue}
-        style={StyleSheet.absoluteFillObject}
-      />
+      <StatusBar style="light" backgroundColor="#FF7700" />
+      <SplashArt lineOpacity={1} />
     </View>
   );
 }
@@ -377,35 +282,5 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: "#FF7700",
-  },
-  center: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  markWrap: {
-    alignItems: "center",
-    gap: 18,
-  },
-  nameWrap: {
-    alignItems: "center",
-  },
-  nameRow: {
-    alignItems: "center",
-    gap: 2,
-  },
-  nameText: {
-    fontFamily: "ClashDisplay_700Bold",
-    fontSize: 30,
-    letterSpacing: 0.5,
-  },
-  driverTag: {
-    fontFamily: "ClashDisplay_500Medium",
-    fontSize: 13,
-    letterSpacing: 6,
-  },
-  legacyWordmark: {
-    // Matches the baked native splash: 260pt wide, centred (artwork 787x165).
-    width: 260,
-    height: 260 * (165 / 787),
   },
 });

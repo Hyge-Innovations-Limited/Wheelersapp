@@ -17,11 +17,13 @@ import {
   loadGoogleSignin,
 } from "@/lib/google-signin";
 import { toUserMessage } from "@/lib/error-messages";
+import { useSignedInRescue } from "@/hooks/use-signed-in-rescue";
 
 export default function DriverAuthScreen() {
   const router = useRouter();
   const { refreshAuthState } = useAuth();
   const [loadingProvider, setLoadingProvider] = useState<AuthProvider | null>(null);
+  useSignedInRescue(loadingProvider === null);
 
   /**
    * Whatever way a driver chooses to sign in, the terms come first, once on

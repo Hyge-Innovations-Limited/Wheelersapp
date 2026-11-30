@@ -64,8 +64,8 @@ async function run(deps: RenewalDeps): Promise<RenewalOutcome> {
   const token = await deps.getToken();
   if (!token) return "none";
   const times = loginTimes(token);
-  if (!times || times.endsAt <= now) return "ended";
-  if (now - times.issuedAt < RENEW_AFTER_MS) {
+  // Ended by the phone's clock, or unreadable: the clock may be wrong, so only the server saying so ends it.
+  if (times && times.endsAt > now && now - times.issuedAt < RENEW_AFTER_MS) {
     // Too new to renew, but it may have been signed out since: only the server saying so ends it.
     if (deps.stillValid) {
       try {
