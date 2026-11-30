@@ -4,22 +4,25 @@
  * leave the app and come back (the phone dropped the stuck connection) before the price came.
  *
  *   a read (any GET, and the price of a trip)   15 s, then one more go on a new connection; it changes nothing
- *   an action (book, pay, NIN, papers…)         45 s, never sent twice; the server's slowest (a NIN check 25 s,
- *                                                 Paystack and the licence reader 30 s) still answer in time
+ *   an action (book, pay, NIN, papers…)         120 s, never sent again by the app, and no "try again" when it gets no
+ *                                                 answer: the server may still be doing it (a crypto withdrawal sent
+ *                                                 twice pays twice). Longer than the slowest (an ID check may take 90 s)
  *
  * Only no answer or a dropped connection is tried again: an answer from the server, even an error, is the answer.
  */
 
 export const READ_TIME_LIMIT_MS = 15_000;
-export const ACTION_TIME_LIMIT_MS = 45_000;
+export const ACTION_TIME_LIMIT_MS = 120_000;
 export const RETRY_PAUSE_MS = 1_000;
 
 export const NO_ANSWER_MESSAGE = "Your network is slow. Try again.";
+/** An action may have gone through: they look first. */
+export const ACTION_NO_ANSWER_MESSAGE = "No answer yet. It may have gone through, so check before doing it again.";
 
 /** The server did not answer in time (the request was cut, so its connection is not used again). */
 export class NoAnswerError extends Error {
-  constructor() {
-    super(NO_ANSWER_MESSAGE);
+  constructor(message: string = NO_ANSWER_MESSAGE) {
+    super(message);
     this.name = "NoAnswerError";
   }
 }
@@ -66,7 +69,7 @@ export async function fetchJsonWithin(
   try {
     return await fetchJsonOnce(fetchFn, url, init, limitMs);
   } catch (error) {
-    if (!options.read) throw error;
+    if (!options.read) throw error instanceof NoAnswerError ? new NoAnswerError(ACTION_NO_ANSWER_MESSAGE) : error;
     await (options.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(RETRY_PAUSE_MS);
     return fetchJsonOnce(fetchFn, url, init, limitMs);
   }

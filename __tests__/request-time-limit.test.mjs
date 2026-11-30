@@ -15,7 +15,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const projectRoot = join(here, '..');
 const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-time-limit-')), 'time-limit.cjs');
 execFileSync('npx', ['esbuild', join(projectRoot, 'lib/request-time-limit.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
-const { fetchJsonWithin, NoAnswerError, NO_ANSWER_MESSAGE, READ_TIME_LIMIT_MS, ACTION_TIME_LIMIT_MS } = createRequire(import.meta.url)(outFile);
+const { fetchJsonWithin, NoAnswerError, NO_ANSWER_MESSAGE, ACTION_NO_ANSWER_MESSAGE, READ_TIME_LIMIT_MS, ACTION_TIME_LIMIT_MS } = createRequire(import.meta.url)(outFile);
 
 const ok = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 /** A fetch that never answers until it is cut, as React Native's does on a stalled connection. */
@@ -24,9 +24,9 @@ const hanging = (_url, init) => new Promise((_, reject) => {
 });
 const noSleep = async () => {};
 
-test('the limits: 15 s for a read, 45 s for an action', () => {
+test('the limits: 15 s for a read, 120 s for an action (an ID check may take 90 s)', () => {
   assert.equal(READ_TIME_LIMIT_MS, 15_000);
-  assert.equal(ACTION_TIME_LIMIT_MS, 45_000);
+  assert.equal(ACTION_TIME_LIMIT_MS, 120_000);
 });
 
 test('an answer in time comes back with its body', async () => {
@@ -59,11 +59,11 @@ test('a read that gets no answer twice says the network is slow (never "Aborted"
   assert.equal(calls, 2);
 });
 
-test('an action with no answer is never sent twice', async () => {
+test('an action with no answer is never sent twice, and the person is told to check first, not to try again', async () => {
   let calls = 0;
   await assert.rejects(
     fetchJsonWithin((u, i) => { calls += 1; return hanging(u, i); }, 'u', { method: 'POST' }, { read: false, limitMs: 20, sleep: noSleep }),
-    NoAnswerError,
+    (error) => error instanceof NoAnswerError && error.message === ACTION_NO_ANSWER_MESSAGE && !/try again/i.test(error.message),
   );
   assert.equal(calls, 1);
 });
