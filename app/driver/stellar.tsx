@@ -9,17 +9,23 @@ import {
   ArrowUpIcon, BackIcon, ChevronRightIcon, CopyIcon, EyeIcon,
   ngnText, shortKey, transferLabel, transferStatus, useCopy, xlmText,
 } from '@/components/stellar-bits';
-import { getStellarMe, type StellarMeResponse } from '@/lib/api';
+import { getEscrowMine, getStellarMe, type EscrowMineResponse, type StellarMeResponse } from '@/lib/api';
 import { useCachedQuery } from '@/lib/cached-query';
 import { useResponsive } from '@/lib/responsive';
 import { useAppTheme } from '@/lib/theme-context';
 import { theme } from '@/theme';
+
+import { escrowTripStatus } from './stellar-trip';
 
 /**
  * The driver's Stellar TESTNET account (grant demo), laid out like the Wallet
  * tab: the balance in test XLM with its naira equivalent, the address to
  * copy, Send, and the activity (each opens its own page). Test XLM has no
  * real value. Only public addresses are ever shown.
+ *
+ * A listed tester of the trip escrow also sees their test USDC, their rating
+ * on Stellar, Send USDC, and their trips paid in USDC (each opens its split).
+ * Anyone else: the screen exactly as before.
  */
 export default function DriverStellarScreen() {
   const router = useRouter();
@@ -30,8 +36,15 @@ export default function DriverStellarScreen() {
     fetcher: (accessToken) => getStellarMe({ accessToken }),
     staleMs: 20_000,
   });
+  const escrow = useCachedQuery<EscrowMineResponse>({
+    key: 'stellar.escrow',
+    fetcher: (accessToken) => getEscrowMine({ accessToken }),
+    staleMs: 20_000,
+  });
   const { copied, copy } = useCopy();
   const [visible, setVisible] = useState(true);
+  const tester = escrow.data?.enabled ? escrow.data : null;
+  const usdcTrips = tester?.trips ?? [];
 
   const data = me.data;
   const account = data?.account ?? null;
@@ -43,7 +56,7 @@ export default function DriverStellarScreen() {
     <AppScreen
       scroll
       contentStyle={[styles.container, { gap: responsive.scale(16) }]}
-      refreshControl={<RefreshControl refreshing={me.refreshing} onRefresh={() => void me.refresh()} tintColor={theme.colors.orange} colors={[theme.colors.orange]} />}>
+      refreshControl={<RefreshControl refreshing={me.refreshing} onRefresh={() => { void me.refresh(); void escrow.refresh(); }} tintColor={theme.colors.orange} colors={[theme.colors.orange]} />}>
       {/* ── Header ── */}
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={12} style={[styles.backBtn, surface]} accessibilityLabel="Back">
@@ -135,6 +148,70 @@ export default function DriverStellarScreen() {
             <ArrowUpIcon size={responsive.scale(18)} />
             <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send XLM</AppText>
           </Pressable>
+
+          {/* ── Test USDC (listed testers of the trip escrow) ── */}
+          {tester ? (
+            <>
+              <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>
+                <OnLight>
+                <AppText variant="label" color={theme.colors.muted} style={styles.overline} numberOfLines={1}>Test USDC</AppText>
+                <AppText variant="h2" adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1}>
+                  {tester.usdc == null ? 'USDC —' : visible ? `USDC ${tester.usdc}` : 'USDC ****'}
+                </AppText>
+                {tester.usdcOnItsWay ? (
+                  <AppText variant="bodySmall" color={theme.colors.muted}>{tester.usdcOnItsWay} USDC on its way out.</AppText>
+                ) : null}
+                {tester.score ? (
+                  <Pressable onPress={() => void Linking.openURL(tester.score!.url)} hitSlop={6} style={styles.linkRow}>
+                    <AppText variant="bodySmall" color={theme.colors.muted}>
+                      {[tester.score.rating != null ? `${tester.score.rating.toFixed(1)} ★` : null, `${tester.score.trips} ${tester.score.trips === 1 ? 'trip' : 'trips'}`].filter(Boolean).join(' · ')} ·
+                    </AppText>
+                    <AppText variant="bodySmall" color={theme.colors.orange}>Your rating on Stellar</AppText>
+                  </Pressable>
+                ) : null}
+                </OnLight>
+              </View>
+              <Pressable
+                disabled={!(Number(tester.usdc ?? 0) > 0)}
+                onPress={() => router.push({ pathname: '/driver/stellar-send', params: { asset: 'usdc' } } as never)}
+                style={({ pressed }) => [styles.sendBtn, { minHeight: responsive.scale(52) }, pressed && styles.btnPressed, !(Number(tester.usdc ?? 0) > 0) && styles.off]}>
+                <ArrowUpIcon size={responsive.scale(18)} />
+                <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send USDC</AppText>
+              </Pressable>
+              <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>
+                <OnLight>
+                <AppText variant="h3">Trips in USDC</AppText>
+                {usdcTrips.length === 0 ? (
+                  <AppText variant="bodySmall" color={theme.colors.muted}>Nothing yet.</AppText>
+                ) : null}
+                {usdcTrips.map((t, index) => {
+                  const status = escrowTripStatus(t);
+                  const got = Number(t.you ?? 0) > 0;
+                  return (
+                    <Pressable
+                      key={t.id}
+                      onPress={() => router.push({ pathname: '/driver/stellar-trip', params: { id: t.id } } as never)}
+                      style={({ pressed }) => [styles.activityRow, index < usdcTrips.length - 1 && styles.divider, pressed && styles.rowPressed]}>
+                      <View style={[styles.activityIcon, got ? styles.iconIn : styles.iconOut]}>
+                        <MaterialIcons name="local-taxi" size={18} color={got ? theme.colors.green : theme.colors.black} />
+                      </View>
+                      <View style={styles.activityCopy}>
+                        <AppText variant="bodyMedium" numberOfLines={1}>{status.label}</AppText>
+                        <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
+                          {new Date(t.at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </AppText>
+                      </View>
+                      <AppText variant="mono" numberOfLines={1} style={styles.amount} color={got ? theme.colors.green : theme.colors.mutedLight}>
+                        {got ? `+${t.you}` : t.fare}
+                      </AppText>
+                      <ChevronRightIcon size={16} />
+                    </Pressable>
+                  );
+                })}
+                </OnLight>
+              </View>
+            </>
+          ) : null}
 
           {/* ── Activity ── */}
           <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>

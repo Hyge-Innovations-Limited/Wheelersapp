@@ -2296,6 +2296,55 @@ export async function requestStellarWithdrawal(input: {
   );
 }
 
+/** One fare paid through the trip escrow in test USDC (listed testers), and who shared it. Amounts are USDC as text. */
+export interface EscrowTripView {
+  id: string;
+  /** LOCKED, ARRIVED, STARTED (held), RELEASED (paid), CANCELLED, FROZEN, RESOLVED. */
+  status: string;
+  at: string;
+  fareNgn: number;
+  fare: string;
+  /** null: not paid out yet. */
+  you: string | null;
+  wheelers: string | null;
+  fleetOwner: { percent: number; paid: string | null } | null;
+  agent: { percent: number; paid: string | null } | null;
+  yourPercent: number;
+  networkFee: string;
+  tx: { hash: string; url: string } | null;
+}
+
+export interface EscrowMineResponse {
+  enabled: boolean;
+  account?: { publicKey: string; explorerUrl: string } | null;
+  usdc?: string | null;
+  usdcOnItsWay?: string | null;
+  /** The driver's record on the rating contract; null until it has a released trip of theirs. */
+  score?: { rating: number | null; ratings: number; trips: number; url: string } | null;
+  trips?: EscrowTripView[];
+  sent?: { id: string; to: string; amount: string; status: string; at: string; tx: { hash: string; url: string } | null; note: string | null }[];
+}
+
+/** A listed tester driver's fares through the trip escrow. `enabled: false` for everyone else (and on an older server). */
+export async function getEscrowMine(input: { accessToken: string }): Promise<EscrowMineResponse> {
+  return getJson<EscrowMineResponse>("/stellar/escrow/mine", {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load your trips.",
+  }).catch(() => ({ enabled: false }));
+}
+
+export async function sendEscrowUsdc(input: {
+  accessToken: string;
+  destination: string;
+  amountUsdc: number;
+}): Promise<{ ok: boolean; id: string; amount: string }> {
+  return postJson<{ ok: boolean; id: string; amount: string }>(
+    "/stellar/escrow/withdraw",
+    { destination: input.destination, amountUsdc: input.amountUsdc },
+    { accessToken: input.accessToken, fallbackError: "Could not send the USDC." },
+  );
+}
+
 // ── The rider's active ride (restore after a restart) ─────────────────────
 
 export interface RiderActiveRideDetail {

@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -7,7 +7,7 @@ import { AppScreen } from '@/components/app-screen';
 import { AppText, OnLight } from '@/components/app-text';
 import { BackIcon, CheckIcon, looksLikeAddress, ngnText, shortKey, xlmText } from '@/components/stellar-bits';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
-import { getStellarMe, requestStellarWithdrawal, type StellarMeResponse } from '@/lib/api';
+import { getEscrowMine, getStellarMe, requestStellarWithdrawal, sendEscrowUsdc, type EscrowMineResponse, type StellarMeResponse } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { invalidateCached, useCachedQuery } from '@/lib/cached-query';
 import { useResponsive } from '@/lib/responsive';
@@ -22,6 +22,9 @@ const STEPS: Step[] = ['address', 'amount', 'confirm'];
  * Send test XLM from the driver's Stellar Testnet account to any testnet
  * address, in the same steps as the naira Withdraw screen: where to, how
  * much, confirm. Operations pays the network fee.
+ *
+ * Opened with ?asset=usdc (listed testers of the trip escrow): the same steps for
+ * test USDC, which has no reserve to keep and no naira worth shown.
  */
 export default function DriverStellarSendScreen() {
   const router = useRouter();
@@ -33,6 +36,14 @@ export default function DriverStellarSendScreen() {
     fetcher: (accessToken) => getStellarMe({ accessToken }),
     staleMs: 20_000,
   });
+  const { asset } = useLocalSearchParams<{ asset?: string }>();
+  const usdc = asset === 'usdc';
+  const unit = usdc ? 'USDC' : 'XLM';
+  const escrow = useCachedQuery<EscrowMineResponse>({
+    key: 'stellar.escrow',
+    fetcher: (accessToken) => getEscrowMine({ accessToken }),
+    staleMs: 20_000,
+  });
   const [step, setStep] = useState<Step>('address');
   const [destination, setDestination] = useState('');
   const [amount, setAmount] = useState('');
@@ -42,10 +53,13 @@ export default function DriverStellarSendScreen() {
 
   const data = me.data;
   const account = data?.account ?? null;
-  const rate = data?.rate?.ngnPerXlm ?? null;
+  const rate = usdc ? null : data?.rate?.ngnPerXlm ?? null;
   const reserve = data?.reserveXlm ?? 1.5;
   const balance = account?.balanceXlm == null ? 0 : Number(account.balanceXlm);
-  const spendable = Math.max(0, Math.floor((balance - reserve) * 100) / 100);
+  const usdcFree = Math.max(0, Math.floor((Number(escrow.data?.usdc ?? 0) - Number(escrow.data?.usdcOnItsWay ?? 0)) * 100) / 100);
+  const spendable = usdc ? usdcFree : Math.max(0, Math.floor((balance - reserve) * 100) / 100);
+  const shown = (n: number) => (usdc ? n.toFixed(2) : xlmText(n));
+  const exact = (n: number) => (usdc ? n.toFixed(2) : xlmText(n, 7));
   const value = Number(amount.replace(',', '.'));
   const address = destination.trim();
   const surface = isDark ? { backgroundColor: theme.colors.darkSurface, borderColor: theme.colors.darkBorder } : null;
@@ -63,8 +77,8 @@ export default function DriverStellarSendScreen() {
   };
 
   const review = () => {
-    if (!(value > 0)) { setError('Enter an amount of XLM.'); return; }
-    if (value > spendable) { setError(`You can send up to ${xlmText(spendable)} XLM. Stellar keeps ${reserve} XLM in every account.`); return; }
+    if (!(value > 0)) { setError(`Enter an amount of ${unit}.`); return; }
+    if (value > spendable) { setError(usdc ? `You can send up to ${shown(spendable)} USDC.` : `You can send up to ${xlmText(spendable)} XLM. Stellar keeps ${reserve} XLM in every account.`); return; }
     setError(null);
     setStep('confirm');
   };
@@ -75,7 +89,8 @@ export default function DriverStellarSendScreen() {
     try {
       const token = await getAccessTokenWithRetry(getAccessToken);
       if (!token) throw new Error('Not signed in.');
-      await requestStellarWithdrawal({ accessToken: token, destination: address, amountXlm: value });
+      if (usdc) await sendEscrowUsdc({ accessToken: token, destination: address, amountUsdc: value });
+      else await requestStellarWithdrawal({ accessToken: token, destination: address, amountXlm: value });
       invalidateCached('stellar');
       setStep('done');
     } catch (err) {
@@ -104,7 +119,7 @@ export default function DriverStellarSendScreen() {
           <BackIcon />
           </OnLight>
         </Pressable>
-        <AppText variant="h1" numberOfLines={1} style={styles.flex}>Send XLM</AppText>
+        <AppText variant="h1" numberOfLines={1} style={styles.flex}>Send {unit}</AppText>
       </View>
 
       {/* Step indicator */}
@@ -146,7 +161,7 @@ export default function DriverStellarSendScreen() {
             </OnLight>
           </View>
           {addressProblem ? <AppText variant="bodySmall" color={theme.colors.danger}>{addressProblem}</AppText> : (
-            <AppText variant="bodySmall" color={theme.colors.muted}>A Stellar Testnet address. Test XLM only.</AppText>
+            <AppText variant="bodySmall" color={theme.colors.muted}>{usdc ? 'A Stellar Testnet address that already holds USDC. Test USDC only.' : 'A Stellar Testnet address. Test XLM only.'}</AppText>
           )}
           {looksLikeAddress(address) && !addressProblem ? (
             <Pressable onPress={toAmount} style={({ pressed }) => [styles.nextBtn, pressed && styles.btnPressed]}>
@@ -170,7 +185,7 @@ export default function DriverStellarSendScreen() {
 
           <View style={[styles.inputWrap, surface]}>
             <OnLight>
-            <AppText variant="bodySmall" color={theme.colors.muted} style={styles.inputLabel}>Amount (XLM)</AppText>
+            <AppText variant="bodySmall" color={theme.colors.muted} style={styles.inputLabel}>Amount ({unit})</AppText>
             <TextInput
               ref={amountRef}
               style={[styles.input, styles.amountInput, { fontSize: responsive.font(28), lineHeight: responsive.font(36) }, inputColor]}
@@ -184,7 +199,7 @@ export default function DriverStellarSendScreen() {
           </View>
 
           <View style={styles.rowBetween}>
-            <AppText variant="bodySmall" color={theme.colors.muted}>Available: {xlmText(spendable)} XLM</AppText>
+            <AppText variant="bodySmall" color={theme.colors.muted}>Available: {shown(spendable)} {unit}</AppText>
             <Pressable hitSlop={10} onPress={() => { setAmount(String(spendable)); setError(null); }}>
               <AppText variant="bodySmall" color={theme.colors.orange}>Send max</AppText>
             </Pressable>
@@ -232,7 +247,7 @@ export default function DriverStellarSendScreen() {
             <View style={styles.confirmDivider} />
             <Row label="They receive">
               <AppText variant="h2" color={theme.colors.orange} style={styles.confirmValue} adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1}>
-                {xlmText(value, 7)} XLM
+                {exact(value)} {unit}
               </AppText>
             </Row>
             </OnLight>
@@ -258,7 +273,7 @@ export default function DriverStellarSendScreen() {
               <OnLight><CheckIcon size={28} color={theme.colors.green} />
               </OnLight>
             </View>
-            <AppText variant="h2" style={styles.center}>{xlmText(value, 7)} XLM is on its way</AppText>
+            <AppText variant="h2" style={styles.center}>{exact(value)} {unit} is on its way</AppText>
             <AppText variant="bodySmall" color={theme.colors.muted} style={styles.center}>
               To {shortKey(address, 8)}. It shows in your activity once the network confirms it, usually within a minute.
             </AppText>

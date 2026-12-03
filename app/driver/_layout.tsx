@@ -39,6 +39,7 @@ export default function DriverLayout() {
         <Stack.Screen name="stellar" />
         <Stack.Screen name="stellar-send" />
         <Stack.Screen name="stellar-transfer" />
+        <Stack.Screen name="stellar-trip" />
         <Stack.Screen name="profile" />
         <Stack.Screen name="docs" />
         <Stack.Screen name="doc-upload" />
