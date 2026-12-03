@@ -2319,6 +2319,8 @@ export interface EscrowMineResponse {
   account?: { publicKey: string; explorerUrl: string } | null;
   usdc?: string | null;
   usdcOnItsWay?: string | null;
+  /** The naira worth of 1 USDC; null when no price could be had. */
+  ngnPerUsdc?: number | null;
   /** The driver's record on the rating contract; null until it has a released trip of theirs. */
   score?: { rating: number | null; ratings: number; trips: number; url: string } | null;
   trips?: EscrowTripView[];

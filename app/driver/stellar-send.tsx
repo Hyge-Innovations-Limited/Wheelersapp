@@ -275,7 +275,9 @@ export default function DriverStellarSendScreen() {
             </View>
             <AppText variant="h2" style={styles.center}>{exact(value)} {unit} is on its way</AppText>
             <AppText variant="bodySmall" color={theme.colors.muted} style={styles.center}>
-              To {shortKey(address, 8)}. It shows in your activity once the network confirms it, usually within a minute.
+              {usdc
+                ? `To ${shortKey(address, 8)}. It leaves your USDC within a minute.`
+                : `To ${shortKey(address, 8)}. It shows in your activity once the network confirms it, usually within a minute.`}
             </AppText>
             </OnLight>
           </View>

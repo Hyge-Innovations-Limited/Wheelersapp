@@ -90,6 +90,9 @@ export default function DriverStellarTripScreen() {
         <OnLight>
         <Row label="Fare"><AppText variant="bodyMedium" style={styles.rowValue}>{t.fare} USDC</AppText></Row>
         <Divider />
+        {/* Wheelers first: the percentages under it are shares of what is left. */}
+        <Row label="Wheelers"><AppText variant="bodyMedium" style={styles.rowValue}>{usdc(t.wheelers)}</AppText></Row>
+        <Divider />
         <Row label={`You (${t.yourPercent}%)`}><AppText variant="bodyMedium" color={paid ? theme.colors.green : undefined} style={styles.rowValue}>{usdc(t.you)}</AppText></Row>
         {t.fleetOwner ? (
           <><Divider /><Row label={`Fleet owner (${t.fleetOwner.percent}%)`}><AppText variant="bodyMedium" style={styles.rowValue}>{usdc(t.fleetOwner.paid)}</AppText></Row></>
@@ -97,8 +100,6 @@ export default function DriverStellarTripScreen() {
         {t.agent ? (
           <><Divider /><Row label={`Agent (${t.agent.percent}%)`}><AppText variant="bodyMedium" style={styles.rowValue}>{usdc(t.agent.paid)}</AppText></Row></>
         ) : null}
-        <Divider />
-        <Row label="Wheelers"><AppText variant="bodyMedium" style={styles.rowValue}>{usdc(t.wheelers)}</AppText></Row>
         </OnLight>
       </View>
 

@@ -50,6 +50,12 @@ export default function DriverStellarScreen() {
   const account = data?.account ?? null;
   const transfers = data?.transfers ?? [];
   const balance = account?.balanceXlm == null ? null : Number(account.balanceXlm);
+  // One Stellar balance for a listed tester: the naira worth of the XLM and the USDC together. A part that is held
+  // but has no price right now cannot be added: then no figure is shown rather than a wrong one.
+  const usdcHeld = tester?.usdc == null ? null : Number(tester.usdc);
+  const xlmWorth = !balance ? 0 : data?.rate?.ngnPerXlm ? balance * data.rate.ngnPerXlm : null;
+  const usdcWorth = !usdcHeld ? 0 : tester?.ngnPerUsdc ? usdcHeld * tester.ngnPerUsdc : null;
+  const testerWorth = !tester || balance === null || usdcHeld === null || xlmWorth === null || usdcWorth === null ? null : Math.round(xlmWorth + usdcWorth);
   const surface = isDark ? { backgroundColor: theme.colors.darkSurface } : null;
 
   return (
@@ -93,11 +99,18 @@ export default function DriverStellarScreen() {
                 <EyeIcon open={visible} size={responsive.scale(18)} />
               </Pressable>
             </View>
+            {tester ? (
+              // A listed tester's account holds test XLM and test USDC: one balance, its naira worth, whatever it is held in.
+              <AppText variant="display" color={theme.colors.offWhite} adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1}>
+                {testerWorth === null ? '₦ —' : visible ? ngnText(testerWorth) : '₦ ****'}
+              </AppText>
+            ) : (
             <AppText variant="display" color={theme.colors.offWhite} adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1}>
               {balance === null ? 'XLM —' : visible ? `XLM ${xlmText(balance)}` : 'XLM ****'}
             </AppText>
+            )}
             <AppText variant="bodySmall" color="#9C948D" numberOfLines={2}>
-              {!account?.opened
+              {tester ? 'Test money, not your wallet.' : !account?.opened
                 ? 'Your account is being opened with 100 test XLM. Pull down to refresh.'
                 : account.balanceNgnEquivalent != null && visible
                   ? `≈ ${ngnText(account.balanceNgnEquivalent)} today. Test XLM, not your wallet.`
@@ -140,44 +153,49 @@ export default function DriverStellarScreen() {
             </View>
           ) : null}
 
-          {/* ── Send ── */}
-          <Pressable
-            disabled={!account?.opened}
-            onPress={() => router.push('/driver/stellar-send' as Href)}
-            style={({ pressed }) => [styles.sendBtn, { minHeight: responsive.scale(52) }, pressed && styles.btnPressed, !account?.opened && styles.off]}>
-            <ArrowUpIcon size={responsive.scale(18)} />
-            <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send XLM</AppText>
-          </Pressable>
+          {/* ── Send (for a listed tester: XLM and USDC side by side) ── */}
+          <View style={styles.sendRow}>
+            <Pressable
+              disabled={!account?.opened}
+              onPress={() => router.push('/driver/stellar-send' as Href)}
+              style={({ pressed }) => [styles.sendBtn, styles.sendHalf, { minHeight: responsive.scale(52) }, pressed && styles.btnPressed, !account?.opened && styles.off]}>
+              <ArrowUpIcon size={responsive.scale(18)} />
+              <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send XLM</AppText>
+            </Pressable>
+            {tester ? (
+              <Pressable
+                disabled={!(Number(tester.usdc ?? 0) > 0)}
+                onPress={() => router.push({ pathname: '/driver/stellar-send', params: { asset: 'usdc' } } as never)}
+                style={({ pressed }) => [styles.sendBtn, styles.sendHalf, { minHeight: responsive.scale(52) }, pressed && styles.btnPressed, !(Number(tester.usdc ?? 0) > 0) && styles.off]}>
+                <ArrowUpIcon size={responsive.scale(18)} />
+                <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send USDC</AppText>
+              </Pressable>
+            ) : null}
+          </View>
 
           {/* ── Test USDC (listed testers of the trip escrow) ── */}
           {tester ? (
             <>
-              <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>
-                <OnLight>
-                <AppText variant="label" color={theme.colors.muted} style={styles.overline} numberOfLines={1}>Test USDC</AppText>
-                <AppText variant="h2" adjustsFontSizeToFit minimumFontScale={0.7} numberOfLines={1}>
-                  {tester.usdc == null ? 'USDC —' : visible ? `USDC ${tester.usdc}` : 'USDC ****'}
-                </AppText>
-                {tester.usdcOnItsWay ? (
-                  <AppText variant="bodySmall" color={theme.colors.muted}>{tester.usdcOnItsWay} USDC on its way out.</AppText>
-                ) : null}
-                {tester.score ? (
-                  <Pressable onPress={() => void Linking.openURL(tester.score!.url)} hitSlop={6} style={styles.linkRow}>
-                    <AppText variant="bodySmall" color={theme.colors.muted}>
-                      {[tester.score.rating != null ? `${tester.score.rating.toFixed(1)} ★` : null, `${tester.score.trips} ${tester.score.trips === 1 ? 'trip' : 'trips'}`].filter(Boolean).join(' · ')} ·
-                    </AppText>
-                    <AppText variant="bodySmall" color={theme.colors.orange}>Your rating on Stellar</AppText>
-                  </Pressable>
-                ) : null}
-                </OnLight>
-              </View>
-              <Pressable
-                disabled={!(Number(tester.usdc ?? 0) > 0)}
-                onPress={() => router.push({ pathname: '/driver/stellar-send', params: { asset: 'usdc' } } as never)}
-                style={({ pressed }) => [styles.sendBtn, { minHeight: responsive.scale(52) }, pressed && styles.btnPressed, !(Number(tester.usdc ?? 0) > 0) && styles.off]}>
-                <ArrowUpIcon size={responsive.scale(18)} />
-                <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Send USDC</AppText>
-              </Pressable>
+              {tester.score || tester.usdcOnItsWay || tester.sent?.[0]?.status === 'FAILED' ? (
+                <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>
+                  <OnLight>
+                  {tester.score ? (
+                    <Pressable onPress={() => void Linking.openURL(tester.score!.url)} hitSlop={6} style={styles.linkRow}>
+                      <AppText variant="bodyMedium">
+                        {[tester.score.rating != null ? `${tester.score.rating.toFixed(1)} ★` : null, `${tester.score.trips} ${tester.score.trips === 1 ? 'trip' : 'trips'}`].filter(Boolean).join(' · ')} ·
+                      </AppText>
+                      <AppText variant="bodySmall" color={theme.colors.orange}>Your rating on Stellar</AppText>
+                    </Pressable>
+                  ) : null}
+                  {tester.usdcOnItsWay ? (
+                    <AppText variant="bodySmall" color={theme.colors.muted}>{tester.usdcOnItsWay} USDC on its way out.</AppText>
+                  ) : tester.sent?.[0]?.status === 'FAILED' ? (
+                    // The last send did not go: said here, or it would simply never be heard of again.
+                    <AppText variant="bodySmall" color={theme.colors.danger}>{tester.sent[0].amount} USDC was not sent. It is still yours.</AppText>
+                  ) : null}
+                  </OnLight>
+                </View>
+              ) : null}
               <View style={[styles.card, { padding: responsive.scale(18) }, surface]}>
                 <OnLight>
                 <AppText variant="h3">Trips in USDC</AppText>
@@ -292,6 +310,9 @@ const styles = StyleSheet.create({
   },
   tagDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.green },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md },
+  // Send XLM and Send USDC, side by side.
+  sendRow: { flexDirection: 'row', gap: theme.spacing.md },
+  sendHalf: { flex: 1, minWidth: 0 },
 
   balanceCard: {
     backgroundColor: theme.colors.black,
