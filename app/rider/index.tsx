@@ -24,11 +24,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandLogo } from "@/components/brand-logo";
 import { LiveMap } from "@/components/live-map";
+import { EventsCard } from "@/components/rider/events-card";
 import { naira, rider, RText } from "@/components/rider/kit";
 import { LateOfferCard, useLateOffer } from "@/components/rider/late-offer-card";
 import { NinSheet } from "@/components/rider/nin-sheet";
 import type { ScheduledRide } from "@/lib/api";
 import { useEmailGate } from "@/lib/email-gate";
+import { useEvents } from "@/lib/use-events";
 import { usePasskeyOffer, useRememberPasskeyHere } from "@/lib/passkey-account";
 import { useAppLocation } from "@/lib/location";
 import { useAppNotifications } from "@/lib/notifications";
@@ -118,6 +120,7 @@ export default function RiderHomeScreen() {
   const { overview } = useWalletOverview();
   const { rawItems: scheduledRides, refresh: refreshScheduledRides } = useScheduledRides();
   const { places: savedPlaces } = useSavedPlaces();
+  const { events } = useEvents();
   const { currentRide } = useRideSession();
   // Signed up before the app asked for an email: asked once now.
   useEmailGate();
@@ -565,6 +568,8 @@ export default function RiderHomeScreen() {
                     <RText style={styles.chipText}>Add a place</RText>
                   </Pressable>
                 )}
+
+                {events.length > 0 ? <EventsCard events={events} onPress={() => router.push("/events" as Href)} /> : null}
               </View>
             </ScrollView>
           </View>

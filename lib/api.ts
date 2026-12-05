@@ -713,6 +713,11 @@ async function getJson<TResponse>(
   });
 }
 
+/** Events in Lagos: the server's one list (lib/events.ts reads it). No sign-in needed. */
+export async function fetchEvents(): Promise<unknown> {
+  return getJson<unknown>("/events", { fallbackError: "Could not load events." });
+}
+
 export async function signupWithUsernamePassword(input: {
   username: string;
   password: string;
