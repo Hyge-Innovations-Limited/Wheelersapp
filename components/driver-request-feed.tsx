@@ -21,6 +21,7 @@ import { stopRideRequestSound } from '@/lib/sounds';
 import { theme } from '@/theme';
 import { bidStage, PAYING_LABEL, outcomeLabel, tookRidersPrice, repricedAfterDecline } from '@/lib/bid-card-state';
 import { toUserMessage } from '@/lib/error-messages';
+import { isTopUpNeeded } from '@/lib/top-up-gate';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -113,6 +114,7 @@ export function DriverRequestFeed({ fullHeight = false, onEnded = NONE }: { full
       void stopRideRequestSound();
       await acceptRide(offer.rideId, amountNgn, currentLocation ?? undefined);
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Could not send bid', toUserMessage(err, 'Please try again.'));
     } finally {
       setBusyRideId(null);

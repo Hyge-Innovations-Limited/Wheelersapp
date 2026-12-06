@@ -136,9 +136,10 @@ export default function DriverHistoryScreen() {
             color={activeTab === 'rides' ? theme.colors.white : theme.colors.muted}
             adjustsFontSizeToFit
             minimumFontScale={0.8}
-            numberOfLines={1}
+            numberOfLines={2}
+            style={styles.tabLabel}
           >
-            Rides
+            Ride history
           </AppText>
         </Pressable>
         <Pressable
@@ -150,9 +151,10 @@ export default function DriverHistoryScreen() {
             color={activeTab === 'bids' ? theme.colors.white : theme.colors.muted}
             adjustsFontSizeToFit
             minimumFontScale={0.8}
-            numberOfLines={1}
+            numberOfLines={2}
+            style={styles.tabLabel}
           >
-            Bids
+            Bid history
           </AppText>
         </Pressable>
         <Pressable
@@ -164,9 +166,10 @@ export default function DriverHistoryScreen() {
             color={activeTab === 'transactions' ? theme.colors.white : theme.colors.muted}
             adjustsFontSizeToFit
             minimumFontScale={0.8}
-            numberOfLines={1}
+            numberOfLines={2}
+            style={styles.tabLabel}
           >
-            Transactions
+            Transaction history
           </AppText>
         </Pressable>
       </View>
@@ -341,6 +344,10 @@ const styles = StyleSheet.create({
   },
   tabActive: {
     backgroundColor: theme.colors.orange,
+  },
+  // "Transaction history" does not fit a third of a small phone on one line.
+  tabLabel: {
+    textAlign: 'center',
   },
 
   // Loader & empty

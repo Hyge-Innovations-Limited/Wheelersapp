@@ -17,6 +17,8 @@ import { TripDetailsChips } from '@/components/TripDetailsChips';
 import { theme } from '@/theme';
 import { bidStage, PAYING_LABEL, outcomeLabel, tookRidersPrice, repricedAfterDecline } from '@/lib/bid-card-state';
 import { toUserMessage } from '@/lib/error-messages';
+import { isTopUpNeeded } from '@/lib/top-up-gate';
+import { TopUpSheet } from '@/components/TopUpSheet';
 
 
 /** How often to ask the backend about a bid the rider has accepted but whose
@@ -148,6 +150,7 @@ export default function PendingBidScreen() {
       setEditAmount('');
       leaveToActiveBids(router);
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Could not update bid', toUserMessage(err, 'Please try again.'));
     } finally {
       setSendingBid(false);
@@ -405,6 +408,7 @@ export default function PendingBidScreen() {
           }}
         />
       </View>
+      <TopUpSheet />
     </AppScreen>
   );
 }

@@ -61,6 +61,9 @@ import { markTripChatClosed } from '@/lib/trip-chat';
 import { emitStartResult, isTripCodeError } from '@/lib/trip-code';
 import { emitKycRequired, knownDriverKyc } from '@/lib/driver-kyc';
 import { toUserMessage } from '@/lib/error-messages';
+import { driverOwed } from '@/lib/cash';
+import { askTopUp, DRIVER_OWES_CODE, TOP_UP_MESSAGE, TopUpNeeded } from '@/lib/top-up-gate';
+import { useWalletOverview } from '@/lib/wallet-overview';
 import {
   hideRideBubble,
   hideRideOverlay,
@@ -79,6 +82,15 @@ function blockedForKyc(): boolean {
   Alert.alert('Verification needed', 'Finish your verification and wait for approval before you can drive.');
   emitKycRequired();
   return true;
+}
+
+/** "Top up your wallet to continue", on the screen in front; a plain alert when that screen has no sheet. */
+function showTopUp(): void {
+  if (askTopUp()) return;
+  Alert.alert(TOP_UP_MESSAGE, undefined, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Top up', onPress: () => router.push('/driver/(tabs)/wallet' as never) },
+  ]);
 }
 
 /** Where the live market snapshot survives JS reloads. */
@@ -217,6 +229,11 @@ const DriverSessionContext = createContext<DriverSessionContextValue>(defaultCon
 
 export function DriverSessionProvider({ children }: { children: ReactNode }) {
   const { user, isReady, getAccessToken } = useAuth();
+  // Owing Wheelers past the cash limit (lib/top-up-gate.ts): requests still come; a bid opens "Top up your wallet to
+  // continue". Read from the wallet the phone already keeps live, so the popup is instant and nothing is sent.
+  const { overview: walletOverview } = useWalletOverview();
+  const owesPastLimitRef = useRef(false);
+  owesPastLimitRef.current = driverOwed(walletOverview)?.paused === true;
 
   const [connectionState, setConnectionState] = useState<DriverConnectionState>('disconnected');
   const [session, setSession] = useState<DriverSessionState>(defaultDriverSession);
@@ -367,6 +384,18 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
             { text: 'Open Your papers', onPress: () => router.push('/driver/docs' as never) },
           ],
         );
+        return;
+      }
+
+      // The server refused a bid because the driver owes past the cash limit (this phone's copy of the wallet was
+      // old): the same popup, and the wallet is fetched again so the next tap knows.
+      if (type === 'error' && payload.code === DRIVER_OWES_CODE) {
+        invalidateCached('wallet');
+        showTopUp();
+        const rejectedRideId = getString(payload.rideId);
+        if (rejectedRideId) {
+          setSession((prev) => reduceDriverSession(prev, 'ride:bid_withdrawn', { rideId: rejectedRideId, reason: 'rejected' }) ?? prev);
+        }
         return;
       }
 
@@ -770,6 +799,11 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       // Bids come from the feed card as often as from the open request modal
       // now — resolve the offer from wherever it lives.
       if (blockedForKyc()) throw new Error('Finish your verification before you can bid.');
+      // Taking the rider's price, naming their own, a counter, Bid again: all come through here.
+      if (owesPastLimitRef.current) {
+        showTopUp();
+        throw new TopUpNeeded();
+      }
       const { currentOffer, offers, pendingBids } = sessionRef.current;
       const offer =
         (currentOffer?.rideId === rideId ? currentOffer : undefined) ??
@@ -823,6 +857,11 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
    */
   const bidOnSeat = useCallback(
     async (seat: GroupSeat, amountNgn?: number, origin?: { lat: number; lng: number }) => {
+      // A seat of a group ride is a bid like any other: owing past the cash limit, top up first.
+      if (owesPastLimitRef.current) {
+        showTopUp();
+        throw new TopUpNeeded();
+      }
       const finalAmount = amountNgn ?? seat.offerNgn;
       const pickupKm = origin
         ? haversineKm(origin.lat, origin.lng, seat.pickup.lat, seat.pickup.lng)

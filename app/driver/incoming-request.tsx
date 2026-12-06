@@ -39,6 +39,8 @@ import { useResponsive } from '@/lib/responsive';
 import { stopRideRequestSound } from '@/lib/sounds';
 import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
+import { isTopUpNeeded } from '@/lib/top-up-gate';
+import { TopUpSheet } from '@/components/TopUpSheet';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const DISMISS_THRESHOLD = 120;
@@ -247,6 +249,7 @@ export default function IncomingRequestScreen() {
       setBidSent(true);
       leaveToActiveBids(router);
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Error', toUserMessage(err, 'Could not accept ride.'));
     }
   };
@@ -278,6 +281,7 @@ export default function IncomingRequestScreen() {
       // A seat answer is engagement — dismissing must not reject the ride.
       setBidSent(true);
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Error', toUserMessage(err, 'Could not accept this seat.'));
     }
   };
@@ -297,6 +301,7 @@ export default function IncomingRequestScreen() {
       setSeatBidMode(null);
       setSeatBidAmount('');
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Error', toUserMessage(err, 'Could not bid on this seat.'));
     }
   };
@@ -351,6 +356,7 @@ export default function IncomingRequestScreen() {
       setBidSent(true);
       leaveToActiveBids(router);
     } catch (err) {
+      if (isTopUpNeeded(err)) return;
       Alert.alert('Error', toUserMessage(err, 'Could not submit bid.'));
     }
   };
@@ -838,6 +844,7 @@ export default function IncomingRequestScreen() {
         </ScrollView>
         </OnLight>
       </Animated.View>
+      <TopUpSheet />
     </View>
   );
 }

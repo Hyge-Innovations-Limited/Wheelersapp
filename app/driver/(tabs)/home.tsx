@@ -14,6 +14,7 @@ import { checkPapersGate, PAPERS_GATE_BODY, PAPERS_GATE_TITLE } from '@/lib/pape
 import { getDriverPapers, getDriverStats, getDriverEarnings, type DriverStatsResponse } from '@/lib/api';
 import { DriverRequestFeed } from '@/components/driver-request-feed';
 import { driverOwed } from '@/lib/cash';
+import { TopUpSheet } from '@/components/TopUpSheet';
 import { useDriverSession } from '@/lib/driver-session';
 import { ringDeadlineMs } from '@/lib/driver-session-reducer';
 import { useAppLocation } from '@/lib/location';
@@ -526,6 +527,7 @@ export default function DriverHomeScreen() {
         )}
       </View>
       </OnLight>
+      <TopUpSheet />
     </View>
   );
 }
