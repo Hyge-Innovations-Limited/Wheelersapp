@@ -6,6 +6,9 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 import { RBack, RButton, rider, RScreen, RText } from "@/components/rider/kit";
+import { getAccessTokenWithRetry } from "@/lib/access-token";
+import { sendEventTap, type EventTap } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { eventDay, eventPrice, eventWhere, hasBothKinds, ofKind, rideDestination, type AppEvent, type EventKind } from "@/lib/events";
 import { useEvents } from "@/lib/use-events";
 
@@ -28,8 +31,16 @@ export default function EventsScreen() {
   const { events, loading, failed, refreshing, refresh } = useEvents();
   const [show, setShow] = useState<Show>("all");
   const [pulling, setPulling] = useState(false);
+  const { getAccessToken } = useAuth();
   const filter = hasBothKinds(events);
   const list = ofKind(events, filter ? show : "all");
+
+  /** Count the tap for the organiser. The tap itself never waits for this, and a count that fails is dropped. */
+  function count(event: AppEvent, tap: EventTap) {
+    void getAccessTokenWithRetry(getAccessToken)
+      .then((token) => (token ? sendEventTap(token, event.id, tap) : undefined))
+      .catch(() => undefined);
+  }
 
   async function pull() {
     if (pulling) return;
@@ -78,8 +89,14 @@ export default function EventsScreen() {
           <EventCard
             event={event}
             key={event.id}
-            onRide={() => router.push({ pathname: "/destination-search", params: { destination: rideDestination(event) } } as Href)}
-            onTicket={() => void WebBrowser.openBrowserAsync(event.ticketUrl).catch(() => undefined)}
+            onRide={() => {
+              count(event, "book_ride");
+              router.push({ pathname: "/destination-search", params: { destination: rideDestination(event) } } as Href);
+            }}
+            onTicket={() => {
+              count(event, "get_ticket");
+              void WebBrowser.openBrowserAsync(event.ticketUrl).catch(() => undefined);
+            }}
           />
         ))
       ) : loading || (failed && refreshing) ? (

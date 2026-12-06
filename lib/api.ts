@@ -718,6 +718,14 @@ export async function fetchEvents(): Promise<unknown> {
   return getJson<unknown>("/events", { fallbackError: "Could not load events." });
 }
 
+/** The two taps on an event that are counted, so an organiser can be told what their listing did. */
+export type EventTap = "get_ticket" | "book_ride";
+
+/** Count one tap on an event. The caller never waits for it and never shows its failure. */
+export async function sendEventTap(accessToken: string, id: string, tap: EventTap): Promise<void> {
+  await postJson<unknown>("/events/tap", { id, tap }, { accessToken, fallbackError: "Not counted." });
+}
+
 export async function signupWithUsernamePassword(input: {
   username: string;
   password: string;
