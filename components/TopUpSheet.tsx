@@ -11,9 +11,12 @@ import { theme } from '@/theme';
  * "Top up your wallet to continue" (lib/top-up-gate.ts): what a driver who owes past the cash limit sees when they
  * try to take a ride. No amount here; Top up opens the wallet, which shows it and the account to pay into.
  *
- * Put once in each driver screen a bid can be sent from. Only the screen in front draws it.
+ * Put once in each driver screen a bid can be sent from. Only the screen in front draws it. `overTabs` on a request
+ * screen that sits over the tabs (incoming request, pending bid).
  */
-export function TopUpSheet() {
+const WALLET = '/driver/(tabs)/wallet' as Href;
+
+export function TopUpSheet({ overTabs = false }: { overTabs?: boolean }) {
   const router = useRouter();
   const focused = useIsFocused();
   const [open, setOpen] = useState(false);
@@ -29,7 +32,25 @@ export function TopUpSheet() {
   const close = () => setOpen(false);
   const topUp = () => {
     setOpen(false);
-    router.push('/driver/(tabs)/wallet' as Href);
+    if (!overTabs) {
+      router.push(WALLET);
+      return;
+    }
+    // From a request screen: one pop back to the tabs that also switches to Wallet, as leaving for Active does
+    // (lib/driver-active-bids.ts). A push from here would put a second copy of the tabs on the stack. The request
+    // stays in the list: leaving its screen never declines it.
+    // After the sheet has slid away: iOS will not leave a screen while a sheet over it is still closing.
+    setTimeout(() => {
+      try {
+        router.dismissTo(WALLET);
+      } catch {
+        try {
+          router.replace(WALLET);
+        } catch {
+          /* stay */
+        }
+      }
+    }, 350);
   };
 
   return (

@@ -408,7 +408,7 @@ export default function PendingBidScreen() {
           }}
         />
       </View>
-      <TopUpSheet />
+      <TopUpSheet overTabs />
     </AppScreen>
   );
 }

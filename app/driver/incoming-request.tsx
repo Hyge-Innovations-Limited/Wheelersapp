@@ -844,7 +844,7 @@ export default function IncomingRequestScreen() {
         </ScrollView>
         </OnLight>
       </Animated.View>
-      <TopUpSheet />
+      <TopUpSheet overTabs />
     </View>
   );
 }

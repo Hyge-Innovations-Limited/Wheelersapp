@@ -89,7 +89,17 @@ function showTopUp(): void {
   if (askTopUp()) return;
   Alert.alert(TOP_UP_MESSAGE, undefined, [
     { text: 'Not now', style: 'cancel' },
-    { text: 'Top up', onPress: () => router.push('/driver/(tabs)/wallet' as never) },
+    // One pop back to the tabs that also switches to Wallet (never a second copy of the tabs over a trip screen).
+    {
+      text: 'Top up',
+      onPress: () => {
+        try {
+          router.dismissTo('/driver/(tabs)/wallet' as never);
+        } catch {
+          router.push('/driver/(tabs)/wallet' as never);
+        }
+      },
+    },
   ]);
 }
 
