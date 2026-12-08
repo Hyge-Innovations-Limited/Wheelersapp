@@ -22,7 +22,7 @@ const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-ride-fees-')), 'bundle
 execFileSync('npx', ['esbuild', join(projectRoot, 'lib/ride-fees.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
 const {
   rideFees, driverRatePerKmNgn, formatPerKmNgn, fareFromRatePerKmNgn, suggestedRateBids, bidChoices, bidsPerKm,
-  bidCeilingFareNgn, pricingVersionOf,
+  bidCeilingFareNgn, pricingVersionOf, commissionPercentOf,
 } = createRequire(import.meta.url)(outFile);
 
 test('version 3, ₦350/km on 10 km: the rider sees ₦4,150, the driver gets the trip fare less 5%, the ₦300 WhatsApp fee and the levy', () => {
@@ -53,7 +53,9 @@ test('a ride agreed before the change: booking fee first, then 4% and 7.5% of th
   assert.equal(pricingVersionOf(3), 3);
   assert.equal(pricingVersionOf('3'), 3);
   assert.equal(pricingVersionOf(4), 4);
-  assert.equal(pricingVersionOf(5), 4, 'a newer version than this app knows is priced as the newest it does, never as version 1');
+  assert.equal(pricingVersionOf(5), 5);
+  assert.equal(pricingVersionOf('5'), 5);
+  assert.equal(pricingVersionOf(6), 5, 'a newer version than this app knows is priced as the newest it does, never as version 1');
 });
 
 test('per km is the trip fare over the distance, and moves with the price', () => {
@@ -110,4 +112,39 @@ test('version 4 (from 3 Nov 2026): no booking fee; ₦3,300 − ₦300 WhatsApp 
   assert.equal(rideFees(7500, 4).driverPayoutNgn, 6270);
   assert.equal(rideFees(3300, 3).driverPayoutNgn, 2276.98, 'version 3 rides keep their maths');
   assert.equal(driverRatePerKmNgn(4150, 10, 4), driverRatePerKmNgn(4150, 10, 3), 'the rate per km does not move');
+});
+
+test('version 5 (from 8 Dec 2026): as version 4 with 3.5% commission; ₦3,300 − ₦300 = ₦3,000, then VAT 225, levy 30, 3.5% 105: ₦2,640, as the server settles it', () => {
+  const f = rideFees(3300, 5);
+  assert.equal(f.pricingVersion, 5);
+  assert.equal(f.bookingFeeNgn, 0);
+  assert.equal(f.whatsappFeeNgn, 300);
+  assert.equal(f.tripFareNgn, 3000);
+  assert.equal(f.vatNgn, 225);
+  assert.equal(f.stateLevyNgn, 30);
+  assert.equal(f.commissionNgn, 105);
+  assert.equal(f.driverPayoutNgn, 2640);
+  assert.equal(rideFees(10000, 5).driverPayoutNgn, 8603);
+  assert.deepEqual(rideFees(3300), rideFees(3300, 5), 'a fare with no version named is today\'s');
+  for (const fare of [0, 100, 320, 3300, 4150, 7500, 12800]) {
+    const g = rideFees(fare, 5);
+    const four = rideFees(fare, 4);
+    assert.ok(g.driverPayoutNgn >= 0);
+    assert.equal(Math.round((g.driverPayoutNgn + g.whatsappFeeNgn + g.vatNgn + g.stateLevyNgn + g.commissionNgn) * 100), Math.round(fare * 100), `fare ${fare}`);
+    assert.equal(g.vatNgn, four.vatNgn, 'VAT does not move');
+    assert.equal(g.whatsappFeeNgn, four.whatsappFeeNgn, 'the WhatsApp fee does not move');
+  }
+  assert.equal(driverRatePerKmNgn(4150, 10, 5), driverRatePerKmNgn(4150, 10, 4), 'the rate per km does not move');
+});
+
+test('rides agreed before version 5 keep their sums, and each version names its own commission', () => {
+  assert.equal(rideFees(3300, 4).commissionNgn, 150, 'version 4 is still 5%');
+  assert.equal(rideFees(3300, 4).driverPayoutNgn, 2595);
+  assert.equal(rideFees(3300, 4).pricingVersion, 4);
+  assert.equal(rideFees(3300, 3).driverPayoutNgn, 2276.98);
+  assert.equal(commissionPercentOf(5), '3.5');
+  assert.equal(commissionPercentOf(4), '5');
+  assert.equal(commissionPercentOf(3), '5');
+  assert.equal(commissionPercentOf(2), '10');
+  assert.equal(commissionPercentOf(1), '4');
 });

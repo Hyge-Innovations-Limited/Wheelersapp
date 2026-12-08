@@ -12,7 +12,7 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { useDriverSession } from '@/lib/driver-session';
 import { useResponsive } from '@/lib/responsive';
 import { cashPayout } from '@/lib/cash';
-import { pricingVersionOf, rideFees } from '@/lib/ride-fees';
+import { commissionPercentOf, pricingVersionOf, rideFees } from '@/lib/ride-fees';
 import { theme } from '@/theme';
 
 
@@ -88,12 +88,12 @@ export default function DriverPayoutScreen() {
             {formatNgn(grossFare)}
           </AppText>
         </View>
-        {fees.pricingVersion === 4 ? (
+        {fees.pricingVersion === 4 || fees.pricingVersion === 5 ? (
           <>
             <SummaryRow color={theme.colors.danger} label="WhatsApp fee" value={`-${formatNgn(fees.whatsappFeeNgn)}`} />
             <SummaryRow color={theme.colors.danger} label="VAT · 7.5%" value={`-${formatNgn(fees.vatNgn)}`} />
             <SummaryRow color={theme.colors.danger} label="State levy" value={`-${formatNgn(fees.stateLevyNgn)}`} />
-            <SummaryRow color={theme.colors.danger} label="Commission · 5%" value={`-${formatNgn(fees.commissionNgn)}`} />
+            <SummaryRow color={theme.colors.danger} label={`Commission · ${commissionPercentOf(fees.pricingVersion)}%`} value={`-${formatNgn(fees.commissionNgn)}`} />
           </>
         ) : perKmPricing ? (
           <>

@@ -61,7 +61,7 @@ export function PerKmChip({ priceNgn, distanceKm, pricingVersion = 1, compact = 
               <Ionicons name="close" size={18} color={theme.colors.muted} />
             </Pressable>
           </View>
-          {pricingVersion === 4 ? (
+          {pricingVersion >= 4 ? (
             <>
               <AppText variant="caption" color={theme.colors.muted}>
                 {naira(priceNgn)} − {naira(fees.whatsappFeeNgn)} WhatsApp fee = {naira(share)}
@@ -83,7 +83,7 @@ export function PerKmChip({ priceNgn, distanceKm, pricingVersion = 1, compact = 
             </>
           )}
           <AppText variant="caption" color={theme.colors.mutedLight}>
-            {pricingVersion === 4
+            {pricingVersion >= 4
               ? `${formatPerKmNgn(perKm)}/km is this price per km.`
               : pricingVersion === 3
               ? 'Commission (5%), the ₦300 WhatsApp fee and the ₦30 levy come out of the trip fare when the trip is paid. The rider pays the VAT and the booking fee.'

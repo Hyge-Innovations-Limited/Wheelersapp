@@ -19,22 +19,30 @@
  *
  *   ₦3,300 − ₦300 = ₦3,000 − VAT ₦225 − levy ₦30 − commission ₦150 = ₦2,595
  *
+ * Version 5 (from 2026-12-08): as version 4, with 3.5% commission:
+ *
+ *   ₦3,300 − ₦300 = ₦3,000 − VAT ₦225 − levy ₦30 − commission ₦105 = ₦2,640
+ *
  * Version 2 (10 to 21 Oct 2026): the same as 3 with 10% commission and no WhatsApp
  * fee. Version 1 (before): the booking fee came off the fare, then 4%
  * commission, 7.5% VAT and the levy all came off the driver's share.
  */
-export type PricingVersion = 1 | 2 | 3 | 4;
+export type PricingVersion = 1 | 2 | 3 | 4 | 5;
 /** Wheelers' service charge inside every fare. Rides agreed under version 1 carried ₦375. */
 export const BOOKING_FEE_NGN = 350;
 export const V1_BOOKING_FEE_NGN = 375;
 const bookingFeeOf = (version: PricingVersion) => (version === 1 ? V1_BOOKING_FEE_NGN : BOOKING_FEE_NGN);
-/** Version 3: 5% of the trip fare. */
-export const COMMISSION_RATE = 0.05;
+/** Version 5 (from 8 Dec 2026): 3.5% of the trip fare. */
+export const COMMISSION_RATE = 0.035;
+/** Versions 3 and 4 (21 Oct to 8 Dec 2026): 5% of the trip fare. */
+export const V3_COMMISSION_RATE = 0.05;
 export const V2_COMMISSION_RATE = 0.1;
 export const V1_COMMISSION_RATE = 0.04;
 /** Version 3: a flat ₦300 from the driver on every ride. */
 export const WHATSAPP_FEE_NGN = 300;
-const commissionRateOf = (version: PricingVersion) => (version === 1 ? V1_COMMISSION_RATE : version === 2 ? V2_COMMISSION_RATE : COMMISSION_RATE);
+const commissionRateOf = (version: PricingVersion) => (version === 1 ? V1_COMMISSION_RATE : version === 2 ? V2_COMMISSION_RATE : version === 3 || version === 4 ? V3_COMMISSION_RATE : COMMISSION_RATE);
+/** The commission a ride of this version carries, as a label: "3.5", "5", "10" or "4". */
+export const commissionPercentOf = (version: PricingVersion) => String(Math.round(commissionRateOf(version) * 1000) / 10);
 export const VAT_RATE = 0.075;
 export const STATE_LEVY_NGN = 30;
 export const MIN_FARE_NGN = 2600;
@@ -72,8 +80,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function pricingVersionOf(value: unknown): PricingVersion {
   if (value === null || value === undefined || value === '') return 1;
   const n = Number(value);
-  if (n === 1 || n === 2 || n === 3 || n === 4) return n;
-  return Number.isFinite(n) && n > 4 ? 4 : 1;
+  if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5) return n;
+  return Number.isFinite(n) && n > 5 ? 5 : 1;
 }
 
 /** The fare a rider pays when the driver's rate is `ratePerKmNgn` over `distanceKm`. */
@@ -89,15 +97,15 @@ export function tripFareNgn(fareNgn: number, version: PricingVersion = 3): numbe
   return version === 1 ? afterFee : round2(afterFee / (1 + VAT_RATE));
 }
 
-export function rideFees(fareNgn: number, version: PricingVersion = 4): RideFees {
+export function rideFees(fareNgn: number, version: PricingVersion = 5): RideFees {
   const fare = round2(fareNgn);
-  if (version === 4) {
+  if (version === 4 || version === 5) {
     // No booking fee: the WhatsApp fee off the fare, then VAT, the levy and commission from the rest (as on the server).
     let whatsapp4 = Math.min(WHATSAPP_FEE_NGN, Math.max(0, fare));
     const base = round2(fare - whatsapp4);
     let vat4 = round2(base * VAT_RATE);
     let levy4 = STATE_LEVY_NGN;
-    let commission4 = round2(base * COMMISSION_RATE);
+    let commission4 = round2(base * commissionRateOf(version));
     let over4 = round2(vat4 + levy4 + commission4 - base);
     if (over4 > 0) { const cut = Math.min(levy4, over4); levy4 = round2(levy4 - cut); over4 = round2(over4 - cut); }
     if (over4 > 0) { const cut = Math.min(commission4, over4); commission4 = round2(commission4 - cut); over4 = round2(over4 - cut); }
@@ -113,7 +121,7 @@ export function rideFees(fareNgn: number, version: PricingVersion = 4): RideFees
       vatNgn: vat4,
       stateLevyNgn: levy4,
       driverPayoutNgn: Math.max(0, round2(base - vat4 - levy4 - commission4)),
-      pricingVersion: 4,
+      pricingVersion: version,
       platformFeeNgn: commission4,
       serviceFeeNgn: 0,
     };
