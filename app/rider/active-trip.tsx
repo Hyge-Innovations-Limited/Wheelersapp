@@ -439,12 +439,15 @@ export default function RiderActiveTripScreen() {
         <View style={styles.spacer} />
 
         <View style={styles.foot}>
-          <RLink
-            accessibilityLabel="Cancel ride"
-            color={colors.danger}
-            onPress={() => router.push("/rider-cancel")}
-            title="Cancel ride"
-          />
+          {/* Once the trip has started it can't be cancelled (the server refuses too): Support and Emergency stay. */}
+          {active ? null : (
+            <RLink
+              accessibilityLabel="Cancel ride"
+              color={colors.danger}
+              onPress={() => router.push("/rider-cancel")}
+              title="Cancel ride"
+            />
+          )}
           <RLink
             accessibilityLabel="Chat with support"
             onPress={() => router.push("/support/chat")}
