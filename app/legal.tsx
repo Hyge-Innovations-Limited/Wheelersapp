@@ -23,7 +23,7 @@ import {
 } from "@/constants/legal-text";
 import { getStoredLocalAccessToken } from "@/lib/access-token";
 import { recordPrivacyConsent } from "@/lib/api";
-import { PRIVACY_URL, TERMS_URL } from "@/lib/legal-links";
+import { MAP_DATA_CREDIT, OSM_COPYRIGHT_URL, PRIVACY_URL, TERMS_URL } from "@/lib/legal-links";
 import { clearTermsToAnswer } from "@/lib/rider-sign-in-state";
 import { acceptTerms, forgetAfterAccepting, takeAfterAccepting } from "@/lib/terms-acceptance";
 import { useGoHome } from "@/hooks/use-go-home";
@@ -237,6 +237,14 @@ export default function LegalScreen() {
             {doc === "terms" ? "Open on our website" : "Full Privacy Policy on our website"}
           </Text>
         </Pressable>
+
+        {/* The map data's licence asks for this credit where people can see it (Timi, 10 Dec 2026). */}
+        <Pressable
+          accessibilityRole="link"
+          hitSlop={8}
+          onPress={() => void WebBrowser.openBrowserAsync(OSM_COPYRIGHT_URL).catch(() => undefined)}>
+          <Text style={styles.credit}>{MAP_DATA_CREDIT}</Text>
+        </Pressable>
       </ScrollView>
 
       {accepting ? (
@@ -284,6 +292,7 @@ const styles = StyleSheet.create({
   paragraph: { color: rider.colors.ink },
   web: { minHeight: 44, justifyContent: "center" },
   webText: { fontFamily: rider.fonts.bold, fontSize: 14, color: rider.colors.orangeText, textDecorationLine: "underline" },
+  credit: { fontFamily: rider.fonts.medium, fontSize: 12, lineHeight: 16, color: rider.colors.muted },
   footer: {
     paddingHorizontal: 20,
     paddingTop: 12,
