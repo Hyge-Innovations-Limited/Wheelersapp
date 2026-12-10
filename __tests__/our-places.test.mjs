@@ -72,39 +72,55 @@ test('switch off on the server: Google, and ours is not asked again for 10 minut
   assert.equal(s.calls.length, 2, 'asked again after 10 minutes');
 });
 
-test('before the server has said ours is on: down, refusing, slow, signed out or a bad answer means Google for this search', async () => {
+test('ours is the default: down, refusing, slow, signed out or a bad answer is said, never sent to Google', async () => {
   for (const answer of [new Error('network'), { status: 500, body: {} }, { status: 429, body: {} }, { body: { nonsense: true } }]) {
-    assert.equal(await make(server(answer)).search('ikeja'), null, JSON.stringify(answer?.body ?? String(answer)));
+    await assert.rejects(make(server(answer)).search('ikeja'), /could not search for places/, JSON.stringify(answer?.body ?? String(answer)));
   }
-  assert.equal(await make(server({ body: { provider: 'own', places: [MALL] } }), { token: async () => null }).search('ikeja'), null, 'no sign-in');
-  assert.equal(await make(server({ body: { provider: 'own', places: [MALL] } }), { baseUrl: () => null }).search('ikeja'), null, 'no server');
-  assert.equal(await make(server({ body: { provider: 'own', places: [MALL] } })).search('i'), null, 'one letter: not asked');
+  await assert.rejects(make(server({ body: { provider: 'own', places: [MALL] } }), { token: async () => null }).search('ikeja'), /could not search/, 'no sign-in');
+  assert.equal(await make(server({ body: { provider: 'own', places: [MALL] } }), { baseUrl: () => null }).search('ikeja'), null, 'a build with no server address: Google');
+  assert.deepEqual(await make(server({ body: { provider: 'own', places: [MALL] } })).search('i'), [], 'one letter: nothing, not asked, not Google');
   const slow = server(() => new Promise((resolve) => setTimeout(() => resolve({ body: { provider: 'own', places: [MALL] } }), 5000)));
   const started = Date.now();
   // The stand-in ignores the abort, so the time limit is what answers.
   const quick = make({ fetch: (url, init) => Promise.race([slow.fetch(url, init), new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))]) });
-  assert.equal(await quick.search('ikeja'), null);
+  await assert.rejects(quick.search('ikeja'), /could not search/);
   assert.ok(Date.now() - started < 3500, 'the 2.5 s time limit answered');
 });
 
-test('ours on: an empty answer is the answer (no Google), and a failure is said, not sent to Google, for 10 minutes', async () => {
+test('an empty answer is the answer; the server saying google, or an older server with no such route (404): Google for 10 minutes', async () => {
   let t = 5_000_000;
   let answer = { body: { provider: 'own', places: [] } };
   const s = server(() => answer);
   const ours = make(s, { now: () => t });
   assert.deepEqual(await ours.search('chisco bus stop'), [], 'nothing found: an empty list, not null');
   assert.equal(ours.isOn(), true);
-  for (const bad of [new Error('network'), { status: 500, body: {} }, { body: { nonsense: true } }]) {
-    answer = bad;
-    await assert.rejects(ours.search('ikeja'), /could not search for places/, JSON.stringify(bad?.body ?? String(bad)));
-  }
-  assert.deepEqual(await ours.search('i'), [], 'one letter while on: nothing, not Google');
-  t += 10 * 60 * 1000 + 1;
-  answer = new Error('network');
-  assert.equal(await ours.search('ikeja'), null, 'not heard from the server for 10 minutes: Google as before');
-  answer = { body: { provider: 'google' } };
-  assert.equal(await ours.search('ikeja'), null, 'the switch turned off: Google');
+  answer = { status: 404, body: {} };
+  assert.equal(await ours.search('ikeja'), null, 'no such route: Google');
   assert.equal(ours.isOn(), false);
+  const asked = s.calls.length;
+  assert.equal(await ours.search('ikeja city'), null);
+  assert.equal(s.calls.length, asked, 'not asked again within 10 minutes');
+  t += 10 * 60 * 1000 + 1;
+  answer = { body: { provider: 'own', places: [MALL] } };
+  assert.equal((await ours.search('ikeja'))[0].title, 'Ikeja City Mall', 'after 10 minutes: ours again');
+  answer = { body: { provider: 'google' } };
+  assert.equal(await ours.search('ikeja'), null, 'the server says google: Google');
+  assert.equal(ours.isOn(), false);
+});
+
+test('naming the rider\'s own spot: ours by default; null when it cannot say; Google only when the server says so', async () => {
+  let answer = { body: { provider: 'own', label: 'Herbert Macaulay Way, Yaba' } };
+  const s = server(() => answer);
+  const ours = make(s);
+  assert.equal(await ours.nameSpot(6.5095, 3.3711), 'Herbert Macaulay Way, Yaba');
+  assert.match(s.calls.at(-1).url, /\/places\/reverse\?lat=6\.5095&lng=3\.3711$/);
+  answer = { body: { provider: 'own', label: null } };
+  assert.equal(await ours.nameSpot(6.5, 3.4), null, 'cannot say: null (the phone\'s own words or the coordinates are used), not Google');
+  answer = new Error('network');
+  assert.equal(await ours.nameSpot(6.5, 3.4), null, 'down: null, not Google');
+  answer = { body: { provider: 'google' } };
+  assert.equal(await ours.nameSpot(6.5, 3.4), undefined, 'the server says google: undefined, ask Google');
+  assert.equal(await ours.nameSpot(6.5, 3.4), undefined, 'and for the next 10 minutes without asking');
 });
 
 test('ours found nothing and a place from elsewhere was picked: the server hears what was typed, with no place and no pin', async () => {

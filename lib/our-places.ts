@@ -1,15 +1,15 @@
 /**
- * Our own place search (Timi, 10 Dec 2026: our infra, not Google Maps; the backup is TomTom, not Google). The search box
- * asks our server (GET /places/search), which answers from ours, or from TomTom when ours has nothing.
- *   - the server says { provider: "own" }: its answer is the answer, even when empty. Google is not asked, and for the
- *     next 10 minutes a failed search says so instead of going to Google.
- *   - the server says { provider: "google" } (its switch, SEARCH_PROVIDER, is off): Google, as always, for the next
- *     10 minutes without asking again.
- *   - before the server has said either (no answer in 2.5 s, no sign-in, an error): Google for this search.
+ * Our own place search (Timi, 10 Dec 2026: Google refused us; ours main, TomTom the backup, Google only for the map).
+ * The app asks our server for places (GET /places/search: ours, else TomTom's) and for the name of the rider's own spot
+ * (GET /places/reverse). Google is never asked, except:
+ *   - the server says { provider: "google" } (SEARCH_PROVIDER=google there, the way back): Google, as before, for the
+ *     next 10 minutes without asking again;
+ *   - the server answers 404 (an older server without these routes): the same, so an OTA ahead of the server is safe.
+ * Otherwise the server's answer is the answer, even when empty, and a failed search says so (SEARCH_FAILED).
  * A place from ours carries its pin, so picking it needs no second lookup anywhere. A pick is told to the server
  * (POST /places/pick: what was typed, what was picked, where in the list) so the search learns; never waited on.
  *
- * No Expo imports here: lib/google-places.ts gives it the server address, the sign-in and fetch, and the tests their own.
+ * No Expo imports here: lib/our-places-setup.ts plugs in the server address, the sign-in and fetch; the tests their own.
  */
 
 export const OWN_ID_PREFIX = "own:";
@@ -33,8 +33,6 @@ export const SEARCH_FAILED = "We could not search for places just now. Check you
 export function createOurPlaces(deps: OurPlacesDeps) {
   const now = deps.now ?? Date.now;
   let googleUntil = 0;
-  /** Until when the server last said ours is on: a failure then is said, never sent to Google. */
-  let ownUntil = 0;
   /** Pins of places ours showed, by suggestion id and by the words shown, newest last. */
   const byId = new Map<string, OwnSpot>();
   const byLabel = new Map<string, OwnSpot>();
@@ -52,11 +50,16 @@ export function createOurPlaces(deps: OurPlacesDeps) {
 
   const base = () => deps.baseUrl()?.replace(/\/+$/, "") || null;
 
-  /** True while the server has lately said ours is on. */
-  const isOn = () => now() < ownUntil;
-  /** Ours is on and did not answer: said, never Google. Before the server has said, Google as before. */
+  /** Ours is on when there is a server to ask, unless it lately said Google (or is too old to have our search). */
+  const isOn = () => base() !== null && now() >= googleUntil;
+  /** Ours did not answer: said, never Google. */
   const failed = (): null => {
     if (isOn()) throw new Error(SEARCH_FAILED);
+    return null;
+  };
+  /** The server said Google, or has no such route: Google for the next 10 minutes. */
+  const toGoogle = (): null => {
+    googleUntil = now() + GOOGLE_FOR_MS;
     return null;
   };
 
@@ -77,15 +80,11 @@ export function createOurPlaces(deps: OurPlacesDeps) {
         headers: { authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
+      if (response.status === 404) return toGoogle();
       if (!response.ok) return failed();
       const body = (await response.json()) as { provider?: unknown; places?: unknown };
-      if (body?.provider === "google") {
-        googleUntil = now() + GOOGLE_FOR_MS;
-        ownUntil = 0;
-        return null;
-      }
+      if (body?.provider === "google") return toGoogle();
       if (body?.provider !== "own" || !Array.isArray(body.places)) return failed();
-      ownUntil = now() + GOOGLE_FOR_MS;
       const places: OwnPlace[] = [];
       for (const raw of body.places as Record<string, unknown>[]) {
         const { id, name, area, address, lat, lng } = raw ?? {};
@@ -145,7 +144,36 @@ export function createOurPlaces(deps: OurPlacesDeps) {
       .catch(() => undefined);
   }
 
-  return { search, spotForLabel, spotForId, picked, isOn };
+  /**
+   * The rider's own spot as words ("Herbert Macaulay Way, Yaba") from our server; null when it cannot say. Undefined
+   * means "ask Google" (the server said so, or has no such route).
+   */
+  async function nameSpot(lat: number, lng: number): Promise<string | null | undefined> {
+    if (!isOn()) return undefined;
+    const url = base();
+    if (!url) return undefined;
+    const token = await deps.token().catch(() => null);
+    if (!token) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
+    try {
+      const response = await deps.fetch(`${url}/places/reverse?lat=${lat}&lng=${lng}`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      if (response.status === 404) { toGoogle(); return undefined; }
+      if (!response.ok) return null;
+      const body = (await response.json()) as { provider?: unknown; label?: unknown };
+      if (body?.provider === "google") { toGoogle(); return undefined; }
+      return typeof body?.label === "string" && body.label.trim() ? body.label.trim() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { search, spotForLabel, spotForId, picked, isOn, nameSpot };
 }
 
 /**

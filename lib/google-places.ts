@@ -588,6 +588,9 @@ export function isPlusCode(text: string | null | undefined): boolean {
  * not set up. One lookup, made only where the phone itself found no street.
  */
 export async function readableNameForSpot(lat: number, lng: number): Promise<string | null> {
+  // Ours first (the road or place there, and its area); Google only if our server says so.
+  const own = await ourPlaces.nameSpot(lat, lng);
+  if (own !== undefined) return own;
   if (!googleMapsApiKey) return null;
   const params = new URLSearchParams({ latlng: `${lat},${lng}`, key: googleMapsApiKey, language: "en" });
   const response = await fetchGoogle(`https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`);
@@ -707,7 +710,7 @@ export async function resolvePlaceQuery(input: string): Promise<ResolvedPlace> {
   }
   const own = ourPlaces.spotForLabel(normalizedInput);
   if (own) return inLagosOrSay({ lat: own.lat, lng: own.lng, address: normalizedInput }, normalizedInput);
-  // Typed and sent without picking: with ours on, its first answer for those words, never Google.
+  // Typed and sent without picking: ours, its first answer for those words; never Google unless the server says so.
   if (ourPlaces.isOn()) {
     const first = (await ourPlaces.search(normalizedInput))?.[0];
     if (first) return inLagosOrSay({ lat: first.lat, lng: first.lng, address: normalizedInput }, normalizedInput);
