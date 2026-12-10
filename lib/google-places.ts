@@ -1,6 +1,9 @@
 import Constants from "expo-constants";
 
 import { isInLagos, LAGOS_BOX, OUTSIDE_LAGOS_LINE } from "@/lib/service-area";
+// Our own place search, asked before Google (lib/our-places.ts says when Google is still asked; plugged in at start
+// by lib/our-places-setup.ts).
+import { ourPlaces, OWN_ID_PREFIX } from "@/lib/our-places";
 
 export const googleMapsApiKeyEnvVar = "EXPO_PUBLIC_GOOGLE_MAPS_API_KEY";
 
@@ -46,7 +49,15 @@ const pickedPlaces = new Map<string, Promise<ResolvedPlace | null>>();
 export function rememberPickedPlace(label: string, placeId: string): void {
   const address = label.trim();
   const id = placeId.trim();
-  if (!address || !id || !googleMapsApiKey) return;
+  if (!address || !id) return;
+  ourPlaces.picked(id);
+  // One of ours: its pin came with it, no lookup. An old one of ours (from the recent list) is found by its words.
+  const own = ourPlaces.spotForId(id);
+  if (own) {
+    rememberExactPlace(address, own);
+    return;
+  }
+  if (id.startsWith(OWN_ID_PREFIX) || !googleMapsApiKey) return;
   const key = address.toLowerCase();
   if (exactPlaces.has(key) || pickedPlaces.has(key)) return;
   const lookup = fetchPlaceSpot(id)
@@ -651,6 +662,17 @@ export async function fetchGooglePlaceSuggestions(input: string): Promise<PlaceS
     return [];
   }
 
+  const ours = await ourPlaces.search(normalizedInput);
+  if (ours) {
+    return ours.slice(0, 8).map((place) => ({
+      id: place.id,
+      title: place.title,
+      subtitle: place.subtitle,
+      icon: "location-on" as const,
+      address: place.address,
+    }));
+  }
+
   const contextualQuery = buildContextualQuery(normalizedInput);
   const predictions = await fetchGoogleAutocompletePredictions(contextualQuery);
 
@@ -683,6 +705,8 @@ export async function resolvePlaceQuery(input: string): Promise<ResolvedPlace> {
     const spot = await picked;
     if (spot) return inLagosOrSay(spot, normalizedInput);
   }
+  const own = ourPlaces.spotForLabel(normalizedInput);
+  if (own) return inLagosOrSay({ lat: own.lat, lng: own.lng, address: normalizedInput }, normalizedInput);
 
   const cached = resolvedPlaceCache.get(cacheKey);
   if (cached && Date.now() - cached.cachedAt < RESOLVED_PLACE_CACHE_TTL_MS) {

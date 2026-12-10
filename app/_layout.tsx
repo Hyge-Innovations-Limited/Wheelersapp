@@ -38,6 +38,7 @@ import { SessionKeeper } from "@/components/session-keeper";
 import { launchArrived } from "@/lib/launch-splash";
 import { LocationProvider } from "@/lib/location";
 import { AppNotificationsProvider } from "@/lib/notifications";
+import "@/lib/our-places-setup"; // our own place search: the server address and sign-in, once
 import { InterstateRequestsProvider } from "@/lib/interstate-requests-context";
 import { RideSessionProvider } from "@/lib/ride-session";
 import { RiderTripLiveActivity } from "@/components/trip-live-activity";
