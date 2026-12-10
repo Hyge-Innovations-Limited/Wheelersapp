@@ -133,6 +133,13 @@ export function tripPaidNgn(trip: Pick<RiderTrip, "fareFinalNgn" | "fareEstimate
 const TRIPS_FRESH_MS = 15 * 60_000;
 const TRIPS_KEPT = 30;
 
+/** The past trips' copy: what the Trips tab shows, and what is fetched ahead at sign-in (components/warm-copies.tsx). */
+export const riderTripsCopy = {
+  key: "trips.past",
+  fetcher: (accessToken: string) => getRiderRideHistory({ accessToken, limit: TRIPS_KEPT }).then((r) => r.items),
+  staleMs: TRIPS_FRESH_MS,
+};
+
 /** Kept for sign-out: every kept copy goes then (lib/auth clearCachedQueries). */
 export function clearRiderTripsCache(): void {
   invalidateCached("trips");
@@ -151,9 +158,7 @@ export function useRiderTrips(limit = 30): {
   refresh: (options?: { force?: boolean }) => Promise<void>;
 } {
   const query = useCachedQuery<RiderTrip[]>({
-    key: "trips.past",
-    fetcher: (accessToken) => getRiderRideHistory({ accessToken, limit: TRIPS_KEPT }).then((r) => r.items),
-    staleMs: TRIPS_FRESH_MS,
+    ...riderTripsCopy,
     enabled: isBackendConfigured(),
   });
   const trips = useMemo(() => (query.data ?? []).slice(0, limit), [query.data, limit]);

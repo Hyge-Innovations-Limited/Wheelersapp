@@ -1,7 +1,8 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { keepCopy, readKept } from "@/lib/kept-copy";
 import * as Haptics from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -55,6 +56,9 @@ type Tab = "available" | "offers" | "mine";
  * three questions, in the order a driver asks them: what can I take, what am I
  * running, and who is on board.
  */
+/** What the interstate tab keeps on the phone: the three lists. */
+type InterstateCopy = { available: DriverDeparture[]; mine: DriverDeparture[]; offers: InterstateOffer[] };
+
 export default function DriverInterstateScreen() {
   const { getAccessToken } = useAuth();
   const [tab, setTab] = useState<Tab>("available");
@@ -70,10 +74,25 @@ export default function DriverInterstateScreen() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Lists on screen (the kept copy or a fresh one): a failed refresh then shows no error over them.
+  const shown = useRef(false);
+  const tokenOf = useCallback(() => getAccessTokenWithRetry(getAccessToken), [getAccessToken]);
+
   const load = useCallback(async () => {
     setError(null);
+    // Opened again: the last copy at once (even on a bad network), the fresh lists after it.
+    if (!shown.current) {
+      const copy = await readKept<InterstateCopy>(tokenOf, "driver.interstate");
+      if (copy && !shown.current) {
+        setAvailable(copy.available);
+        setMine(copy.mine);
+        setOffers(copy.offers);
+        setIsLoading(false);
+        shown.current = true;
+      }
+    }
     try {
-      const accessToken = await getAccessTokenWithRetry(getAccessToken);
+      const accessToken = await tokenOf();
       if (!accessToken) throw new Error("Please sign in again.");
 
       const [claimable, running, pending] = await Promise.all([
@@ -85,13 +104,15 @@ export default function DriverInterstateScreen() {
       setAvailable(claimable.departures);
       setMine(running.departures);
       setOffers(pending.offers);
+      shown.current = true;
+      void keepCopy<InterstateCopy>(tokenOf, "driver.interstate", { available: claimable.departures, mine: running.departures, offers: pending.offers });
     } catch (loadError) {
-      setError(toUserMessage(loadError, "We could not load interstate trips."));
+      if (!shown.current) setError(toUserMessage(loadError, "We could not load interstate trips."));
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [getAccessToken]);
+  }, [tokenOf]);
 
   useEffect(() => {
     void load();

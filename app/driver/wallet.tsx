@@ -1,6 +1,5 @@
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
@@ -9,11 +8,9 @@ import { AppScreen } from '@/components/app-screen';
 import { AppText } from '@/components/app-text';
 import { SectionHeader } from '@/components/SectionHeader';
 import { SkeletonCard, SkeletonLine } from '@/components/SkeletonLoader';
-import { useAuth } from '@/lib/auth';
-import { getAccessTokenWithRetry } from '@/lib/access-token';
-import { getWalletTransactions, type WalletTransaction } from '@/lib/api';
 import { driverOwed } from '@/lib/cash';
 import { useWalletOverview } from '@/lib/wallet-overview';
+import { useWalletTransactions } from '@/lib/wallet-transactions';
 import { theme } from '@/theme';
 
 function formatNgn(amount: number): string {
@@ -22,25 +19,12 @@ function formatNgn(amount: number): string {
 
 export default function DriverWalletScreen() {
   const router = useRouter();
-  const { getAccessToken } = useAuth();
   const { overview } = useWalletOverview();
-  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [isLoadingTxns, setIsLoadingTxns] = useState(true);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const accessToken = await getAccessTokenWithRetry(getAccessToken);
-        if (!accessToken) return;
-        const data = await getWalletTransactions({ accessToken, limit: 10 });
-        setTransactions(data.items);
-      } catch {
-        // non-blocking
-      } finally {
-        setIsLoadingTxns(false);
-      }
-    })();
-  }, [getAccessToken]);
+  // The money history kept on the phone (lib/wallet-transactions.ts): shown at once, even on a bad network, and
+  // updated live; the same copy the wallet tab shows.
+  const history = useWalletTransactions(10);
+  const transactions = history.items;
+  const isLoadingTxns = history.isLoading;
 
   const balanceNgn = overview?.balanceNgn ?? 0;
   const lockedNgn = overview?.lockedNgn ?? 0;

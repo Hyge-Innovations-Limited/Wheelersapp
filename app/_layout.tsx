@@ -35,6 +35,7 @@ import { AppLockOverlay, AppLockProvider } from "@/lib/app-lock";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { LaunchSplash } from "@/components/launch-splash";
 import { SessionKeeper } from "@/components/session-keeper";
+import { WarmCopies } from "@/components/warm-copies";
 import { launchArrived } from "@/lib/launch-splash";
 import { LocationProvider } from "@/lib/location";
 import { AppNotificationsProvider } from "@/lib/notifications";
@@ -92,6 +93,7 @@ export default function RootLayout() {
                     {isDriverApp ? <ThemedLayout /> : <RiderLiveCallHost><ThemedLayout /></RiderLiveCallHost>}
                     <AuthAppLockOverlay />
                     <SessionKeeper />
+                    <WarmCopies />
                     {/* The rider's trip on the lock screen and in the Dynamic Island (iPhone). */}
                     <RiderTripLiveActivity />
                     {isDriverApp ? null : <RiderPushBridge />}

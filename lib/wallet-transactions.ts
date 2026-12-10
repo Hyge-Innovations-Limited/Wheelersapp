@@ -24,11 +24,15 @@ const HISTORY_FRESH_MS = 15 * 60_000;
  * first time. A new row arrives by itself the moment money moves (wallet:live); it is fetched again only when the
  * app has been away a while, after its connection dropped, or on a pull to refresh.
  */
+export const walletHistoryCopy = {
+  key: "wallet.transactions",
+  fetcher: (accessToken: string) => getWalletTransactions({ accessToken, limit: WALLET_HISTORY_KEPT }).then((r) => r.items),
+  staleMs: HISTORY_FRESH_MS,
+};
+
 export function useWalletTransactions(limit = 30): UseWalletTransactionsResult {
   const query = useCachedQuery<WalletTransaction[]>({
-    key: "wallet.transactions",
-    fetcher: (accessToken) => getWalletTransactions({ accessToken, limit: WALLET_HISTORY_KEPT }).then((r) => r.items),
-    staleMs: HISTORY_FRESH_MS,
+    ...walletHistoryCopy,
     enabled: isBackendConfigured(),
   });
   const { refresh } = query;

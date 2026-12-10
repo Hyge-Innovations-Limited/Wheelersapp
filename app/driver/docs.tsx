@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { keepCopy, readKept } from '@/lib/kept-copy';
 import { Href, useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
@@ -32,18 +33,30 @@ export default function DriverPapersScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  // Papers on screen (the kept copy or a fresh one): a failed refresh then shows no error over them.
+  const shown = useRef(false);
+  const tokenOf = useCallback(() => getAccessTokenWithRetry(getAccessToken), [getAccessToken]);
+
   const load = useCallback(async () => {
+    // Opened again: the last copy at once (even on a bad network), the fresh one after it.
+    if (!shown.current) {
+      const copy = await readKept<DriverPapersResponse>(tokenOf, 'driver.papers');
+      if (copy && !shown.current) { setPapers(copy); shown.current = true; }
+    }
     try {
-      const token = await getAccessTokenWithRetry(getAccessToken);
+      const token = await tokenOf();
       if (!token) throw new Error('Please sign in again to see your papers.');
-      setPapers(await getDriverPapers({ accessToken: token }));
+      const fresh = await getDriverPapers({ accessToken: token });
+      setPapers(fresh);
+      shown.current = true;
+      void keepCopy(tokenOf, 'driver.papers', fresh);
       setError(null);
       // The number's own row: when it cannot be read the row is simply left out.
       setPhone(await getDriverPhone({ accessToken: token }).catch(() => null));
     } catch (e) {
-      setError(papersError(e, 'Could not load your papers. Please try again.'));
+      if (!shown.current) setError(papersError(e, 'Could not load your papers. Please try again.'));
     }
-  }, [getAccessToken]);
+  }, [tokenOf]);
 
   // Coming back from sending a paper shows it at once.
   useFocusEffect(useCallback(() => { void load(); }, [load]));

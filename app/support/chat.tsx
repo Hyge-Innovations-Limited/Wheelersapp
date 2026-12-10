@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { keepCopy, readKept } from "@/lib/kept-copy";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,6 +40,9 @@ const QUICK_REPLIES = ["Driver is not moving", "Wrong route", "I feel unsafe", "
  * Chat with Wheelers support. Messages go to the support team's inbox in the
  * admin panel, along with the trip the person is on; replies show here.
  */
+/** What the support chat keeps on the phone: the conversation and its messages. */
+type SupportChatCopy = { conversation: SupportConversation | null; messages: SupportMessage[] };
+
 export default function SupportChatScreen() {
   const params = useLocalSearchParams<{ topic?: string; rideId?: string }>();
   const topic = typeof params.topic === "string" && params.topic.trim() ? params.topic.trim() : null;
@@ -57,23 +61,39 @@ export default function SupportChatScreen() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Messages on screen (the kept copy or a fresh one): a failed load then shows no error over them.
+  const shown = useRef(false);
+  const tokenOf = useCallback(() => getAccessTokenWithRetry(getAccessToken), [getAccessToken]);
+
   const load = useCallback(
     async (quiet: boolean) => {
+      // Opened again: the last copy of the chat at once (even on a bad network), the fresh one after it.
+      if (!shown.current) {
+        const copy = await readKept<SupportChatCopy>(tokenOf, "support.chat");
+        if (copy && !shown.current) {
+          setConversation(copy.conversation);
+          setMessages(copy.messages);
+          setLoading(false);
+          shown.current = true;
+        }
+      }
       try {
-        const accessToken = await getAccessTokenWithRetry(getAccessToken);
+        const accessToken = await tokenOf();
         if (!accessToken) throw new Error("Please sign in again.");
         const chat = await getSupportChat(accessToken);
         setConversation(chat.conversation);
-        setMessages((shown) => mergeSupportMessages(quiet ? shown : [], chat.messages));
+        setMessages((onScreen) => mergeSupportMessages(quiet ? onScreen : [], chat.messages));
+        shown.current = true;
+        void keepCopy<SupportChatCopy>(tokenOf, "support.chat", { conversation: chat.conversation, messages: chat.messages });
         if (!quiet) setError(null);
       } catch (failure) {
-        // A missed refresh keeps what is on screen; only the first load says so.
-        if (!quiet) setError(toUserMessage(failure, "We could not load your chat. Please try again."));
+        // A missed refresh keeps what is on screen; only a first load with nothing to show says so.
+        if (!quiet && !shown.current) setError(toUserMessage(failure, "We could not load your chat. Please try again."));
       } finally {
         setLoading(false);
       }
     },
-    [getAccessToken],
+    [tokenOf],
   );
 
   useFocusEffect(

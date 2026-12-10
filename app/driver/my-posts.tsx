@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { keepCopy, readKept } from '@/lib/kept-copy';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,6 +17,9 @@ import { useAppTheme } from '@/lib/theme-context';
 import { theme } from '@/theme';
 
 /** My posts (Me): everything I posted, waiting, live or not approved (and why). */
+/** What My posts keeps on the phone: its first page. */
+type MyPostsCopy = { posts: FeedPost[]; nextCursor: string | null };
+
 export default function MyPostsScreen() {
   const insets = useSafeAreaInsets();
   const { isDark } = useAppTheme();
@@ -34,6 +38,17 @@ export default function MyPostsScreen() {
   const load = useCallback(async (mode: 'first' | 'refresh') => {
     const id = ++loadId.current;
     if (mode === 'refresh') setRefreshing(true);
+    // Opened again: the last copy at once (even on a bad network), the fresh page after it.
+    let showingCopy = false;
+    if (mode === 'first') {
+      const copy = await readKept<MyPostsCopy>(token, 'feed.mine');
+      if (copy && id === loadId.current) {
+        setPosts(copy.posts);
+        setCursor(copy.nextCursor);
+        setLoading(false);
+        showingCopy = true;
+      }
+    }
     try {
       const page = await getMyPosts(await token(), null);
       if (id !== loadId.current) return;
@@ -41,8 +56,10 @@ export default function MyPostsScreen() {
       setCursor(page.nextCursor);
       setError(null);
       setNow(Date.now());
+      void keepCopy<MyPostsCopy>(token, 'feed.mine', { posts: page.posts, nextCursor: page.nextCursor });
     } catch (failure) {
-      if (id === loadId.current) setError(toUserMessage(failure, "Couldn't load your posts."));
+      // A copy on screen stays, with no error over it.
+      if (id === loadId.current && !showingCopy) setError(toUserMessage(failure, "Couldn't load your posts."));
     } finally {
       if (id === loadId.current) { setLoading(false); setRefreshing(false); }
     }

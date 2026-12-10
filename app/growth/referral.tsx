@@ -1,8 +1,9 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import { keepCopy, readKept } from "@/lib/kept-copy";
 import { useAuth } from "@/lib/auth";
 import * as Clipboard from "expo-clipboard";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Alert, RefreshControl, Share, StyleSheet, View } from "react-native";
 
 import { AppButton } from "@/components/app-button";
@@ -42,20 +43,31 @@ export default function ReferralScreen() {
 
   // Loaded on open, and again whenever the page is pulled down.
   const [refreshing, setRefreshing] = useState(false);
+  // A summary on screen (the kept copy or a fresh one): a failed refresh then shows no error over it.
+  const summaryShown = useRef(false);
   const loadSummary = useCallback(async () => {
     if (!isBackendConfigured() || !isReady || !user) {
       setIsLoading(false);
       return;
     }
     setErrorMessage(null);
+    const tokenOf = () => getAccessTokenWithRetry(getAccessToken);
+    // Opened again: the last copy of the code and counts at once (even on a bad network), the fresh one after it.
+    if (!summaryShown.current) {
+      const copy = await readKept<ReferralSummaryResponse>(tokenOf, "referral.summary");
+      if (copy && !summaryShown.current) { setSummary(copy); setIsLoading(false); summaryShown.current = true; }
+    }
     try {
-      const accessToken = await getAccessTokenWithRetry(getAccessToken);
+      const accessToken = await tokenOf();
       if (!accessToken) {
         throw new Error("Sign in again to load your referral code.");
       }
-      setSummary(await getReferralSummary({ accessToken }));
+      const fresh = await getReferralSummary({ accessToken });
+      setSummary(fresh);
+      summaryShown.current = true;
+      void keepCopy(tokenOf, "referral.summary", fresh);
     } catch (error) {
-      setErrorMessage(toUserMessage(error, "Could not load your referral code."));
+      if (!summaryShown.current) setErrorMessage(toUserMessage(error, "Could not load your referral code."));
     } finally {
       setIsLoading(false);
     }

@@ -1,4 +1,5 @@
 import { Href, useFocusEffect, useRouter } from 'expo-router';
+import { keepCopy, readKept } from '@/lib/kept-copy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,6 +39,9 @@ function PlusIcon() {
  * on top, marked. Likes only, no comments. A ride request that comes in while
  * reading shows as a banner (requests live on Drive).
  */
+/** What the Feed keeps on the phone: its first page, per filter. */
+type FeedCopy = { posts: FeedPost[]; nextCursor: string | null; canPost: boolean };
+
 export default function FeedScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -65,6 +69,18 @@ export default function FeedScreen() {
     const id = ++loadId.current;
     if (mode === 'refresh') setRefreshing(true);
     else setLoading(true);
+    // Opened again: the last copy at once (even on a bad network), the fresh page after it.
+    let showingCopy = false;
+    if (mode === 'first') {
+      const copy = await readKept<FeedCopy>(token, `feed.${filter}`);
+      if (copy && id === loadId.current) {
+        setPosts(copy.posts);
+        setCursor(copy.nextCursor);
+        setCanPost(copy.canPost);
+        setLoading(false);
+        showingCopy = true;
+      }
+    }
     try {
       const page = await getFeed(await token(), filter, null);
       if (id !== loadId.current) return;
@@ -74,8 +90,10 @@ export default function FeedScreen() {
       setError(null);
       setNow(Date.now());
       loadedOnce.current = true;
+      void keepCopy<FeedCopy>(token, `feed.${filter}`, { posts: page.posts, nextCursor: page.nextCursor, canPost: page.canPost !== false });
     } catch (failure) {
-      if (id === loadId.current) setError(toUserMessage(failure, "Couldn't load the Feed."));
+      // A copy on screen stays, with no error over it; pull to refresh tries again.
+      if (id === loadId.current && !showingCopy) setError(toUserMessage(failure, "Couldn't load the Feed."));
     } finally {
       if (id === loadId.current) { setLoading(false); setRefreshing(false); }
     }

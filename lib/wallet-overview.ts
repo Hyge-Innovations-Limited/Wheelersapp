@@ -21,12 +21,16 @@ type UseWalletOverviewResult = {
  * it holds an account number). The balance changes live (lib/wallet-live.ts); fetched again when 10 minutes old, when
  * the app comes back, and the moment the server says the wallet changed.
  */
+export const walletOverviewCopy = {
+  key: "wallet.overview",
+  fetcher: (accessToken: string) => getWalletOverview({ accessToken }),
+  staleMs: 10 * 60_000,
+  storage: "secure" as const,
+};
+
 export function useWalletOverview(): UseWalletOverviewResult {
   const query = useCachedQuery<WalletOverviewResponse>({
-    key: "wallet.overview",
-    fetcher: (accessToken) => getWalletOverview({ accessToken }),
-    staleMs: 10 * 60_000,
-    storage: "secure",
+    ...walletOverviewCopy,
     enabled: isBackendConfigured(),
   });
   const { refresh } = query;

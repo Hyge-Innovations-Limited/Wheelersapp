@@ -1,9 +1,10 @@
 import { BackArrow } from "@/components/back-arrow";
+import { keepCopy, readKept } from "@/lib/kept-copy";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -148,20 +149,35 @@ function TripsTab({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Trips on screen (the kept copy or a fresh one): a failed refresh then shows no error over them.
+  const shown = useRef(false);
+  const tokenOf = useCallback(() => getAccessTokenWithRetry(getAccessToken), [getAccessToken]);
+
   const load = useCallback(async () => {
     setError(null);
+    // Opened again: the last copy at once (even on a bad network), the fresh list after it.
+    if (!shown.current) {
+      const copy = await readKept<InterstateBooking[]>(tokenOf, "rider.interstate");
+      if (copy && !shown.current) {
+        setBookings(copy);
+        setIsLoading(false);
+        shown.current = true;
+      }
+    }
     try {
-      const accessToken = await getAccessTokenWithRetry(getAccessToken);
+      const accessToken = await tokenOf();
       if (!accessToken) throw new Error("Please sign in again.");
       const result = await listInterstateBookings(accessToken);
       setBookings(result.bookings);
+      shown.current = true;
+      void keepCopy(tokenOf, "rider.interstate", result.bookings);
     } catch (loadError) {
-      setError(toUserMessage(loadError, "We could not load your trips."));
+      if (!shown.current) setError(toUserMessage(loadError, "We could not load your trips."));
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [getAccessToken]);
+  }, [tokenOf]);
 
   useEffect(() => {
     void load();
