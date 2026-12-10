@@ -19,6 +19,7 @@ import type { GroupRideGenderPreference } from "@/lib/api";
 import {
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
+  rememberPickedPlace,
   type PlaceSuggestion,
 } from "@/lib/google-places";
 import { useAppLocation } from "@/lib/location";
@@ -275,6 +276,8 @@ export default function GroupRideDestinationScreen() {
       .catch(() => {});
 
     Keyboard.dismiss();
+    // Google's (through our server): its pin fetched now, in the search's session, for when the trip is priced.
+    if (place.fromGoogle) rememberPickedPlace(formatSuggestionValue(place), place.id);
     writeToActiveField(formatSuggestionValue(place));
     setSearchQuery("");
   };
@@ -520,6 +523,11 @@ export default function GroupRideDestinationScreen() {
                         onPress={() => handlePlaceSelection(item)}
                       />
                     ))}
+                    {providerResults.some((item) => item.fromGoogle) ? (
+                      <AppText variant="bodySmall" color={theme.colors.muted} style={styles.poweredBy}>
+                        Powered by Google
+                      </AppText>
+                    ) : null}
                   </View>
                 ) : trimmedSearchQuery.length > 0 ? (
                   <View style={styles.emptyState}>
@@ -951,6 +959,7 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 1,
   },
+  poweredBy: { paddingTop: 8, textAlign: "right" },
   emptyState: {
     paddingVertical: theme.spacing.md,
     gap: theme.spacing.xs,

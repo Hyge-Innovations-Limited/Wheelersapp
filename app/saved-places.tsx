@@ -24,6 +24,7 @@ import { toUserMessage } from "@/lib/error-messages";
 import {
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
+  rememberPickedPlace,
   type PlaceSuggestion,
 } from "@/lib/google-places";
 import {
@@ -385,7 +386,11 @@ function PlaceEditor({
                         accessibilityLabel={formatSuggestionValue(item)}
                         accessibilityRole="button"
                         key={`${item.id}-${index}`}
-                        onPress={() => setAddress(formatSuggestionValue(item))}
+                        onPress={() => {
+                          // Google's (through our server): its pin fetched now, in the search's session.
+                          if (item.fromGoogle) rememberPickedPlace(formatSuggestionValue(item), item.id);
+                          setAddress(formatSuggestionValue(item));
+                        }}
                         style={({ pressed }) => [styles.resultRow, pressed ? styles.pressed : null]}>
                         <RIconDot name="location-outline" />
                         <View style={styles.flexText}>
@@ -402,6 +407,12 @@ function PlaceEditor({
                     ))
                   : null}
               </View>
+
+              {typed && suggestions.some((item) => item.fromGoogle) ? (
+                <RText color={colors.muted} style={styles.poweredBy} variant="small">
+                  Powered by Google
+                </RText>
+              ) : null}
 
               {typed && settled && !error && suggestions.length === 0 ? (
                 <RText color={colors.muted} style={styles.nothing}>
@@ -529,6 +540,7 @@ const styles = StyleSheet.create({
   },
   spinner: { alignSelf: "flex-start", marginVertical: 6 },
   nothing: { fontSize: 14, lineHeight: 21 },
+  poweredBy: { paddingTop: 8, textAlign: "right" },
   searchError: {
     flexDirection: "row",
     alignItems: "center",

@@ -1085,6 +1085,11 @@ export default function DestinationSearchScreen() {
             onPress={() => handlePlaceSelection(item)}
           />
         ))}
+        {listedProviderResults.some((item) => item.fromGoogle) ? (
+          <RText color={colors.muted} style={styles.poweredBy} variant="small">
+            Powered by Google
+          </RText>
+        ) : null}
 
         {isTyping && !hasResults && !isSearching && !searchError && debouncedSearchQuery === searchQuery ? (
           <RText color={colors.muted} style={styles.nothing}>
@@ -1310,6 +1315,7 @@ const styles = StyleSheet.create({
   },
   resultIconInk: { backgroundColor: colors.ink },
   nothing: { paddingVertical: 16, fontSize: 14, lineHeight: 21 },
+  poweredBy: { paddingTop: 8, textAlign: "right" },
   searchError: {
     flexDirection: "row",
     alignItems: "center",

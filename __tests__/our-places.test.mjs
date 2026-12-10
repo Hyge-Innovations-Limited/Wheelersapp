@@ -34,7 +34,9 @@ function server(answer) {
   };
   return { calls, fetch };
 }
-const make = (s, extra = {}) => createOurPlaces({ baseUrl: () => 'https://api.test/', token: async () => 'tok', fetch: s.fetch, ...extra });
+const make = (s, extra = {}) => createOurPlaces({ baseUrl: () => 'https://api.test/', token: async () => 'tok', fetch: s.fetch, newSession: () => 'sessAAAA1111', ...extra });
+/** Every search says the app can show Google's (g=1) and carries its search session. */
+const G = '&g=1&session=sessAAAA1111';
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 test('ours answers: our places, with their pins, signed in; picking one needs no lookup and is told to the server', async () => {
@@ -45,7 +47,7 @@ test('ours answers: our places, with their pins, signed in; picking one needs no
     [`${OWN_ID_PREFIX}osm:1`, 'Ikeja City Mall', 'Alausa, Lagos', 'Ikeja City Mall, Alausa, Lagos'],
     [`${OWN_ID_PREFIX}osm:2`, 'Yaba', 'Lagos', 'Yaba, Lagos'],
   ]);
-  assert.equal(s.calls[0].url, 'https://api.test/places/search?q=ikeja%20city');
+  assert.equal(s.calls[0].url, `https://api.test/places/search?q=ikeja%20city${G}`);
   assert.equal(s.calls[0].init.headers.authorization, 'Bearer tok');
   // The screen books by the words shown: they find the pin.
   assert.deepEqual(ours.spotForLabel('Ikeja City Mall, Alausa, Lagos'), { lat: 6.6154, lng: 3.3573, address: 'Ikeja City Mall, Alausa, Lagos' });
@@ -169,7 +171,64 @@ test('the time limit in the app is 8 s: a slow answer within it is shown, not "c
 test('the rider\'s position goes with the search, rounded to about 100 m, so nearer places come first; none when unknown', async () => {
   const s = server({ body: { provider: 'own', places: [MALL] } });
   await make(s, { position: () => ({ lat: 6.496123456, lng: 3.360987654 }) }).search('aiyetoro');
-  assert.equal(s.calls[0].url, 'https://api.test/places/search?q=aiyetoro&lat=6.496&lng=3.361');
+  assert.equal(s.calls[0].url, `https://api.test/places/search?q=aiyetoro&lat=6.496&lng=3.361${G}`);
   await make(s, { position: () => null }).search('aiyetoro');
-  assert.equal(s.calls[1].url, 'https://api.test/places/search?q=aiyetoro');
+  assert.equal(s.calls[1].url, `https://api.test/places/search?q=aiyetoro${G}`);
+});
+
+// Google, last, through our server (Timi, 10 Dec 2026: "9 Tayo Joseph Street" was only in Google).
+const TAYO = { id: 'gChIJtayoJoseph9abc', name: '9 Tayo Joseph Street', area: 'Surulere, Lagos', address: '9 Tayo Joseph Street, Surulere, Lagos', kind: 'place', google: true };
+const JOSEPH = { id: 'p00000000000000j1', name: '9 Joseph Street', area: 'Ikeja, Lagos', address: '9 Joseph Street, Ikeja, Lagos', kind: 'street', lat: 6.6, lng: 3.35 };
+
+test('Google\'s suggestion (no pin) is listed and marked; picking it asks our server for the pin in the same session, which then ends', async () => {
+  let n = 0;
+  const s = server((url) => url.includes('/places/place')
+    ? { body: { place: { lat: 6.4975, lng: 3.353 } } }
+    : { body: { provider: 'own', places: [TAYO, JOSEPH] } });
+  const ours = make(s, { newSession: () => `sessNUMBER${++n}` });
+  await ours.search('9 tayo');
+  const found = await ours.search('9 tayo joseph');
+  assert.match(s.calls[0].url, /&g=1&session=sessNUMBER1$/);
+  assert.match(s.calls[1].url, /&g=1&session=sessNUMBER1$/, 'one session for the whole typing');
+  assert.deepEqual(found.map((p) => [p.id, p.google === true]), [[`${OWN_ID_PREFIX}gChIJtayoJoseph9abc`, true], [`${OWN_ID_PREFIX}p00000000000000j1`, false]]);
+  assert.equal('lat' in found[0], false, 'no pin until picked');
+  assert.equal(ours.isGoogle(found[0].id), true);
+  assert.equal(ours.isGoogle(found[1].id), false);
+  assert.equal(ours.spotForId(found[0].id), null);
+
+  const spot = await ours.resolve(found[0].id);
+  assert.deepEqual(spot, { lat: 6.4975, lng: 3.353, address: '9 Tayo Joseph Street, Surulere, Lagos' });
+  const place = s.calls.find((c) => c.url.includes('/places/place'));
+  assert.equal(place.url, 'https://api.test/places/place?id=gChIJtayoJoseph9abc&session=sessNUMBER1');
+  assert.equal(place.init.headers.authorization, 'Bearer tok');
+  assert.deepEqual(ours.spotForLabel('9 Tayo Joseph Street, Surulere, Lagos'), spot, 'booking by the words shown finds the pin');
+  await ours.search('another place');
+  assert.match(s.calls.at(-1).url, /&session=sessNUMBER2$/, 'a new session after the pick');
+  assert.equal(await ours.resolve(`${OWN_ID_PREFIX}p00000000000000j1`).then((x) => x.lat), 6.6, 'ours: its own pin, no lookup');
+  assert.equal(s.calls.filter((c) => c.url.includes('/places/place')).length, 1);
+});
+
+test('a Google suggestion without a good id is dropped; its pin not found or the server down: null, never a made-up spot', async () => {
+  const s = server((url) => url.includes('/places/place') ? { status: 404, body: { error: 'gone' } } : { body: { provider: 'own', places: [
+    { ...TAYO, id: '../../etc' }, { ...TAYO, id: 'gChIJnowhereAtAll1', name: 'Nowhere' },
+  ] } });
+  const ours = make(s);
+  const found = await ours.search('nowhere');
+  assert.deepEqual(found.map((p) => p.title), ['Nowhere']);
+  assert.equal(await ours.resolve(found[0].id), null);
+  assert.equal(await ours.resolve(`${OWN_ID_PREFIX}gNeverShown123`), null, 'an id never shown is not asked about');
+  assert.equal(s.calls.filter((c) => c.url.includes('/places/place')).length, 1);
+});
+
+test('a session lasts 3 minutes without a search, then a new one', async () => {
+  let n = 0;
+  let t = 1_000_000;
+  const s = server({ body: { provider: 'own', places: [MALL] } });
+  const ours = make(s, { newSession: () => `sessNUMBER${++n}`, now: () => t });
+  await ours.search('ikeja');
+  t += 2 * 60 * 1000;
+  await ours.search('ikeja c');
+  t += 3 * 60 * 1000 + 1;
+  await ours.search('ikeja ci');
+  assert.deepEqual(s.calls.map((c) => c.url.split('session=')[1]), ['sessNUMBER1', 'sessNUMBER1', 'sessNUMBER2']);
 });

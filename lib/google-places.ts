@@ -13,6 +13,8 @@ export type PlaceSuggestion = {
   subtitle: string;
   icon: "location-on" | "storefront" | "flight" | "history";
   address: string;
+  /** Google's, through our server: the list shows "Powered by Google" under it. */
+  fromGoogle?: boolean;
 };
 
 export type ResolvedPlace = {
@@ -57,8 +59,22 @@ export function rememberPickedPlace(label: string, placeId: string): void {
     rememberExactPlace(address, own);
     return;
   }
-  if (id.startsWith(OWN_ID_PREFIX) || !googleMapsApiKey) return;
   const key = address.toLowerCase();
+  // Google's through our server: its pin from our server, in the search's session; booking waits for it.
+  if (ourPlaces.isGoogle(id)) {
+    if (exactPlaces.has(key) || pickedPlaces.has(key)) return;
+    const lookup = ourPlaces.resolve(id)
+      .then((point) => {
+        if (!point) return null;
+        rememberExactPlace(address, point);
+        return { lat: point.lat, lng: point.lng, address };
+      })
+      .catch(() => null)
+      .finally(() => pickedPlaces.delete(key));
+    pickedPlaces.set(key, lookup);
+    return;
+  }
+  if (id.startsWith(OWN_ID_PREFIX) || !googleMapsApiKey) return;
   if (exactPlaces.has(key) || pickedPlaces.has(key)) return;
   const lookup = fetchPlaceSpot(id)
     .then((point) => {
@@ -683,6 +699,7 @@ export async function fetchGooglePlaceSuggestions(input: string): Promise<PlaceS
       subtitle: place.subtitle,
       icon: "location-on" as const,
       address: place.address,
+      ...(place.google ? { fromGoogle: true } : {}),
     }));
   }
 
@@ -723,7 +740,8 @@ export async function resolvePlaceQuery(input: string): Promise<ResolvedPlace> {
   // Typed and sent without picking: ours, its first answer for those words; never Google unless the server says so.
   if (ourPlaces.isOn()) {
     const first = (await ourPlaces.search(normalizedInput))?.[0];
-    if (first) return inLagosOrSay({ lat: first.lat, lng: first.lng, address: normalizedInput }, normalizedInput);
+    const spot = first ? (first.google ? await ourPlaces.resolve(first.id) : first) : null;
+    if (spot) return inLagosOrSay({ lat: spot.lat, lng: spot.lng, address: normalizedInput }, normalizedInput);
     if (ourPlaces.isOn()) throw new Error(`We could not find "${input}". Try other words, or pick a place from the list.`);
   }
 

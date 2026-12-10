@@ -9,6 +9,12 @@
  * A place from ours carries its pin, so picking it needs no second lookup anywhere. A pick is told to the server
  * (POST /places/pick: what was typed, what was picked, where in the list) so the search learns; never waited on.
  *
+ * Google, last (Timi, 10 Dec 2026: "9 Tayo Joseph Street" was only in Google): every search says the app can show
+ * Google's (&g=1) and carries one search session (&session=, new after a pick or 3 minutes). When neither of ours has
+ * the words, the server lists Google's first, marked google and without a pin; picking one asks our server for its pin
+ * (GET /places/place, same session, so Google bills the typing and the pick as one). The screen shows "Powered by
+ * Google" under a list with one in it. The app's own Google key is never used for this.
+ *
  * No Expo imports here: lib/our-places-setup.ts plugs in the server address, the sign-in and fetch; the tests their own.
  */
 
@@ -21,8 +27,13 @@ export const OWN_ID_PREFIX = "own:";
 const TIME_LIMIT_MS = 8_000;
 const GOOGLE_FOR_MS = 10 * 60 * 1000;
 const SPOTS_KEPT = 200;
+/** A search session lasts until a pick, or this long without a search. */
+const SESSION_FOR_MS = 3 * 60 * 1000;
 
-export type OwnPlace = { id: string; title: string; subtitle: string; address: string; lat: number; lng: number };
+/** One of ours (with its pin), or Google's through our server (google: true, no pin until it is picked: resolve). */
+export type OwnPlace =
+  | { id: string; title: string; subtitle: string; address: string; lat: number; lng: number; google?: false }
+  | { id: string; title: string; subtitle: string; address: string; google: true };
 export type OwnSpot = { lat: number; lng: number; address: string };
 
 export interface OurPlacesDeps {
@@ -34,7 +45,16 @@ export interface OurPlacesDeps {
   timeLimitMs?: number;
   /** Where the rider is, for nearer answers first (rounded to about 100 m before it is sent). */
   position?: () => { lat: number; lng: number } | null;
+  /** For tests: a new search session's token. */
+  newSession?: () => string;
 }
+
+/** A search session's token: 32 letters and digits (Google takes up to 36). */
+const makeSession = () => {
+  let out = "";
+  while (out.length < 32) out += Math.random().toString(36).slice(2);
+  return out.slice(0, 32);
+};
 
 /** What a rider reads when our search is on and did not answer. */
 export const SEARCH_FAILED = "We could not search for places just now. Check your connection and try again.";
@@ -47,6 +67,15 @@ export function createOurPlaces(deps: OurPlacesDeps) {
   const byLabel = new Map<string, OwnSpot>();
   /** The last search ours answered: what was typed and the ids shown, in order (none when it found nothing). */
   let last: { typed: string; ids: string[] } | null = null;
+  /** Google's suggestions shown, by id: no pin until picked. */
+  const googleShown = new Map<string, string>();
+  /** The search session: one for the typing and the pick that ends it. */
+  let session: { token: string; at: number } | null = null;
+  const sessionNow = (): string => {
+    if (!session || now() - session.at > SESSION_FOR_MS) session = { token: (deps.newSession ?? makeSession)(), at: now() };
+    else session.at = now();
+    return session.token;
+  };
 
   const keep = <T>(map: Map<string, T>, key: string, value: T) => {
     map.delete(key);
@@ -87,7 +116,8 @@ export function createOurPlaces(deps: OurPlacesDeps) {
     try {
       const at = deps.position?.() ?? null;
       const near = at && Number.isFinite(at.lat) && Number.isFinite(at.lng) ? `&lat=${at.lat.toFixed(3)}&lng=${at.lng.toFixed(3)}` : "";
-      const ask = () => deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}${near}`, {
+      const google = `&g=1&session=${encodeURIComponent(sessionNow())}`;
+      const ask = () => deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}${near}${google}`, {
         headers: { authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
@@ -103,15 +133,20 @@ export function createOurPlaces(deps: OurPlacesDeps) {
       if (body?.provider !== "own" || !Array.isArray(body.places)) return failed();
       const places: OwnPlace[] = [];
       for (const raw of body.places as Record<string, unknown>[]) {
-        const { id, name, area, address, lat, lng } = raw ?? {};
-        if (typeof id !== "string" || typeof name !== "string" || !name.trim() || typeof lat !== "number" || typeof lng !== "number"
-          || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const { id, name, area, address, lat, lng, google } = raw ?? {};
+        if (typeof id !== "string" || typeof name !== "string" || !name.trim()) continue;
         const subtitle = typeof area === "string" ? area : "";
         const line = typeof address === "string" && address.trim() ? address : subtitle ? `${name}, ${subtitle}` : name;
+        if (google === true && /^g[A-Za-z0-9_-]{8,300}$/.test(id)) {
+          places.push({ id: `${OWN_ID_PREFIX}${id}`, title: name, subtitle, address: line, google: true });
+          continue;
+        }
+        if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
         places.push({ id: `${OWN_ID_PREFIX}${id}`, title: name, subtitle, address: line, lat, lng });
       }
       last = { typed, ids: places.map((p) => p.id) };
       for (const p of places) {
+        if (p.google) { keep(googleShown, p.id, p.address); continue; }
         const spot = { lat: p.lat, lng: p.lng, address: p.address };
         keep(byId, p.id, spot);
         keep(byLabel, p.address.toLowerCase(), spot);
@@ -134,6 +169,46 @@ export function createOurPlaces(deps: OurPlacesDeps) {
   /** The pin of one of ours, by its suggestion id; null for Google's ids. */
   function spotForId(id: string): OwnSpot | null {
     return id.startsWith(OWN_ID_PREFIX) ? byId.get(id) ?? null : null;
+  }
+
+  /** A Google suggestion our server listed: its id. */
+  const isGoogle = (id: string) => googleShown.has(id);
+
+  /**
+   * A picked suggestion's pin: ours at once; Google's asked of our server (GET /places/place) in the search's session,
+   * which then ends. Null when it cannot be found (or is outside Lagos, or the server is unreachable).
+   */
+  async function resolve(id: string): Promise<OwnSpot | null> {
+    const known = byId.get(id);
+    if (known) return known;
+    const address = googleShown.get(id);
+    const url = base();
+    if (!address || !url) return null;
+    const token = await deps.token().catch(() => null);
+    if (!token) return null;
+    const used = session?.token;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deps.timeLimitMs ?? TIME_LIMIT_MS);
+    try {
+      const response = await deps.fetch(
+        `${url}/places/place?id=${encodeURIComponent(id.slice(OWN_ID_PREFIX.length))}${used ? `&session=${encodeURIComponent(used)}` : ""}`,
+        { headers: { authorization: `Bearer ${token}` }, signal: controller.signal },
+      );
+      if (!response.ok) return null;
+      const body = (await response.json()) as { place?: { lat?: unknown; lng?: unknown } };
+      const lat = body?.place?.lat;
+      const lng = body?.place?.lng;
+      if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      const spot = { lat, lng, address };
+      keep(byId, id, spot);
+      keep(byLabel, address.toLowerCase(), spot);
+      return spot;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (session && session.token === used) session = null; // the pick ends the session
+    }
   }
 
   /** Tell the server what was picked (ours), or that ours found nothing for what was typed (Google's pick). */
@@ -189,7 +264,7 @@ export function createOurPlaces(deps: OurPlacesDeps) {
     }
   }
 
-  return { search, spotForLabel, spotForId, picked, isOn, nameSpot };
+  return { search, spotForLabel, spotForId, picked, isOn, nameSpot, resolve, isGoogle };
 }
 
 /**
@@ -203,6 +278,7 @@ export function configureOurPlaces(deps: OurPlacesDeps): void {
 export const ourPlaces = createOurPlaces({
   position: () => plugged?.position?.() ?? null,
   baseUrl: () => plugged?.baseUrl() ?? null,
+  newSession: () => (plugged?.newSession ?? makeSession)(),
   token: () => (plugged ? plugged.token() : Promise.resolve(null)),
   fetch: (input, init) => (plugged ? plugged.fetch(input, init) : Promise.reject(new Error("not plugged in"))),
 });
