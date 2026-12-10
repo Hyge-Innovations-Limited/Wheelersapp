@@ -115,27 +115,25 @@ function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: n
  * The pickup itself is always the exact point; this is only its name.
  */
 async function resolveAddress(lat: number, lng: number): Promise<string> {
-  // Ours first while our own search is on: the phone's own lookup misnames Lagos streets (Timi, 10 Dec 2026: "Ebun
-  // Street" for a rider on Razak Balogun Street, which our server names right). Waited for 3 s at most.
-  let oursAsked = false;
-  if (ownPlacesOn()) {
-    oursAsked = true;
-    const ours = await Promise.race([
-      readableNameForSpot(lat, lng).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), OUR_SPOT_NAME_WAIT_MS)),
-    ]);
-    if (ours) return ours;
-  }
   const parts = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng }).catch(() => []);
   const fromPhone = formatAddress(parts);
   const street = parts[0]?.street;
   if (street && !isPlusCode(street) && !/^unnamed road$/i.test(street)) return fromPhone ?? street;
-  const fromGoogle = oursAsked ? null : await readableNameForSpot(lat, lng).catch(() => null);
+  // With our own search on, ours is asked after this anyway (ourNameForSpot): not twice.
+  const fromGoogle = ownPlacesOn() ? null : await readableNameForSpot(lat, lng).catch(() => null);
   return fromGoogle ?? fromPhone ?? `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 }
 
-/** How long the pickup's name waits for our server before the phone's own lookup is used. */
-const OUR_SPOT_NAME_WAIT_MS = 3_000;
+/**
+ * Our own server's name for the spot (the road there from our router, or a landmark, with its area), while our search
+ * is on: it replaces the phone's when it arrives (Timi, 10 Dec 2026: Apple's lookup said "Ebun Street" for a rider on
+ * Razak Balogun Street; our server names it right). Never waited for: on a slow connection it can take a few seconds,
+ * and the phone's name is shown meanwhile. Null when off, or when our server cannot name it.
+ */
+async function ourNameForSpot(lat: number, lng: number): Promise<string | null> {
+  if (!ownPlacesOn()) return null;
+  return readableNameForSpot(lat, lng).catch(() => null);
+}
 
 export function LocationProvider({ children }: { children: ReactNode }) {
   const [permissionState, setPermissionState] = useState<LocationPermissionState>("idle");
@@ -214,6 +212,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   // Apple rate-limits it hard, and a hung lookup used to block the position
   // update behind it, freezing the driver's location entirely.
   const lastAddressRef = useRef<{ lat: number; lng: number; address: string } | null>(null);
+  // Fixes looked up, and the newest one whose name is shown (lib: updateCurrentLocation).
+  const fixNumberRef = useRef(0);
+  const namedFixRef = useRef(0);
 
   // The point a pickup of "where I am" is sent as, kept under its address.
   // Moved on a real move or a sharper fix, not on every few metres of GPS
@@ -268,19 +269,33 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const showName = (address: string) => {
+        namedFixRef.current = Math.max(namedFixRef.current, fix);
+        lastAddressRef.current = { lat: latitude, lng: longitude, address };
+        pinExactSpot(address, latitude, longitude, accuracy);
+        // Attach the label only if the fix hasn't moved on meanwhile.
+        setGpsLocation((prev) =>
+          prev && prev.lat === latitude && prev.lng === longitude
+            ? { ...prev, address }
+            : prev,
+        );
+      };
+      // Each fix looked up gets a number: a name that comes back after a newer fix has been named is old news.
+      const fix = ++fixNumberRef.current;
+      const newerShown = () => namedFixRef.current > fix;
+      let oursShown = false;
       void resolveAddress(latitude, longitude)
         .then((address) => {
-          if (!address) return;
-          lastAddressRef.current = { lat: latitude, lng: longitude, address };
-          pinExactSpot(address, latitude, longitude, accuracy);
-          // Attach the label only if the fix hasn't moved on meanwhile.
-          setGpsLocation((prev) =>
-            prev && prev.lat === latitude && prev.lng === longitude
-              ? { ...prev, address }
-              : prev,
-          );
+          // The phone's name, unless ours for this fix came first, or a newer fix is named already.
+          if (address && !oursShown && !newerShown()) showName(address);
         })
         .catch(() => {});
+      // Our server's name replaces the phone's when it comes, for this same fix only.
+      void ourNameForSpot(latitude, longitude).then((ours) => {
+        if (!ours || newerShown()) return;
+        oursShown = true;
+        showName(ours);
+      });
     },
     [pinExactSpot],
   );
