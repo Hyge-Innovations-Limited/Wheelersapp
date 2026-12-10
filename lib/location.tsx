@@ -20,7 +20,7 @@ import {
 } from "react";
 
 import { BackgroundLocationDisclosure } from "@/components/BackgroundLocationDisclosure";
-import { isPlusCode, readableNameForSpot, rememberExactPlace, setPlaceSearchBias } from "@/lib/google-places";
+import { isPlusCode, ownPlacesOn, readableNameForSpot, rememberExactPlace, setPlaceSearchBias } from "@/lib/google-places";
 
 /**
  * Persisted marker that the user explicitly tapped "Not now" on the Play
@@ -109,19 +109,33 @@ function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: n
 }
 
 /**
- * The words shown for where the phone is. The phone's own lookup first (it is
- * free); where it has no street there (it answers with a Plus Code like
- * "GFVQ+VQ4"), Google is asked for the street or neighbourhood instead.
+ * The words shown for where the phone is. Our own server first while our search is on (the road there, or a
+ * landmark, and its area); else the phone's own lookup (it is free), and where it has no street there (a Plus Code
+ * like "GFVQ+VQ4"), Google as before.
  * The pickup itself is always the exact point; this is only its name.
  */
 async function resolveAddress(lat: number, lng: number): Promise<string> {
+  // Ours first while our own search is on: the phone's own lookup misnames Lagos streets (Timi, 10 Dec 2026: "Ebun
+  // Street" for a rider on Razak Balogun Street, which our server names right). Waited for 3 s at most.
+  let oursAsked = false;
+  if (ownPlacesOn()) {
+    oursAsked = true;
+    const ours = await Promise.race([
+      readableNameForSpot(lat, lng).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), OUR_SPOT_NAME_WAIT_MS)),
+    ]);
+    if (ours) return ours;
+  }
   const parts = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng }).catch(() => []);
   const fromPhone = formatAddress(parts);
   const street = parts[0]?.street;
   if (street && !isPlusCode(street) && !/^unnamed road$/i.test(street)) return fromPhone ?? street;
-  const fromGoogle = await readableNameForSpot(lat, lng).catch(() => null);
+  const fromGoogle = oursAsked ? null : await readableNameForSpot(lat, lng).catch(() => null);
   return fromGoogle ?? fromPhone ?? `Current location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
 }
+
+/** How long the pickup's name waits for our server before the phone's own lookup is used. */
+const OUR_SPOT_NAME_WAIT_MS = 3_000;
 
 export function LocationProvider({ children }: { children: ReactNode }) {
   const [permissionState, setPermissionState] = useState<LocationPermissionState>("idle");

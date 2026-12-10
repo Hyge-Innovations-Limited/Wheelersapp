@@ -165,3 +165,11 @@ test('the time limit in the app is 8 s: a slow answer within it is shown, not "c
   const found = await make(s).search('ikeja');
   assert.equal(found[0].title, 'Ikeja City Mall', 'a 3 s answer (Lagos, weak LTE) arrives');
 });
+
+test('the rider\'s position goes with the search, rounded to about 100 m, so nearer places come first; none when unknown', async () => {
+  const s = server({ body: { provider: 'own', places: [MALL] } });
+  await make(s, { position: () => ({ lat: 6.496123456, lng: 3.360987654 }) }).search('aiyetoro');
+  assert.equal(s.calls[0].url, 'https://api.test/places/search?q=aiyetoro&lat=6.496&lng=3.361');
+  await make(s, { position: () => null }).search('aiyetoro');
+  assert.equal(s.calls[1].url, 'https://api.test/places/search?q=aiyetoro');
+});

@@ -243,6 +243,16 @@ export function setPlaceSearchBias(coords: { lat: number; lng: number } | null):
   searchBias = coords;
 }
 
+/** Where the rider is, as last told: sent with our own search so nearer places come first. */
+export function placeSearchBias(): { lat: number; lng: number } | null {
+  return searchBias;
+}
+
+/** Our own search is on (the server has not said Google): spot names come from it first (lib/location.tsx). */
+export function ownPlacesOn(): boolean {
+  return ourPlaces.isOn();
+}
+
 function getGoogleMapsApiKey(): string {
   if (!googleMapsApiKey) {
     // The console warning at module load carries the diagnosis; this is what

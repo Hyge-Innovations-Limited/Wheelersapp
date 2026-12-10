@@ -32,6 +32,8 @@ export interface OurPlacesDeps {
   now?: () => number;
   /** For tests: the time limit (8 s in the app). */
   timeLimitMs?: number;
+  /** Where the rider is, for nearer answers first (rounded to about 100 m before it is sent). */
+  position?: () => { lat: number; lng: number } | null;
 }
 
 /** What a rider reads when our search is on and did not answer. */
@@ -83,7 +85,9 @@ export function createOurPlaces(deps: OurPlacesDeps) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deps.timeLimitMs ?? TIME_LIMIT_MS);
     try {
-      const ask = () => deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}`, {
+      const at = deps.position?.() ?? null;
+      const near = at && Number.isFinite(at.lat) && Number.isFinite(at.lng) ? `&lat=${at.lat.toFixed(3)}&lng=${at.lng.toFixed(3)}` : "";
+      const ask = () => deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}${near}`, {
         headers: { authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
@@ -197,6 +201,7 @@ export function configureOurPlaces(deps: OurPlacesDeps): void {
   plugged = deps;
 }
 export const ourPlaces = createOurPlaces({
+  position: () => plugged?.position?.() ?? null,
   baseUrl: () => plugged?.baseUrl() ?? null,
   token: () => (plugged ? plugged.token() : Promise.resolve(null)),
   fetch: (input, init) => (plugged ? plugged.fetch(input, init) : Promise.reject(new Error("not plugged in"))),
