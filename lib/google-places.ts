@@ -662,7 +662,7 @@ export async function fetchGooglePlaceSuggestions(input: string): Promise<PlaceS
     return [];
   }
 
-  const ours = await ourPlaces.search(normalizedInput);
+  const ours = await ourPlaces.search(normalizedInput); // an empty list is ours saying "nothing": Google is not asked
   if (ours) {
     return ours.slice(0, 8).map((place) => ({
       id: place.id,
@@ -707,6 +707,12 @@ export async function resolvePlaceQuery(input: string): Promise<ResolvedPlace> {
   }
   const own = ourPlaces.spotForLabel(normalizedInput);
   if (own) return inLagosOrSay({ lat: own.lat, lng: own.lng, address: normalizedInput }, normalizedInput);
+  // Typed and sent without picking: with ours on, its first answer for those words, never Google.
+  if (ourPlaces.isOn()) {
+    const first = (await ourPlaces.search(normalizedInput))?.[0];
+    if (first) return inLagosOrSay({ lat: first.lat, lng: first.lng, address: normalizedInput }, normalizedInput);
+    if (ourPlaces.isOn()) throw new Error(`We could not find "${input}". Try other words, or pick a place from the list.`);
+  }
 
   const cached = resolvedPlaceCache.get(cacheKey);
   if (cached && Date.now() - cached.cachedAt < RESOLVED_PLACE_CACHE_TTL_MS) {

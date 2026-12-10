@@ -1,9 +1,11 @@
 /**
- * Our own place search (Timi, 10 Dec 2026: our infra, not Google Maps). The search box asks our server first
- * (GET /places/search); Google is asked only when ours cannot answer:
- *   - the server says { provider: "google" } (its switch, SEARCH_PROVIDER, is off, or our search is down): Google for
- *     the next 10 minutes without asking again;
- *   - no answer within 2.5 s, no sign-in, an error, or nothing found: Google for this search.
+ * Our own place search (Timi, 10 Dec 2026: our infra, not Google Maps; the backup is TomTom, not Google). The search box
+ * asks our server (GET /places/search), which answers from ours, or from TomTom when ours has nothing.
+ *   - the server says { provider: "own" }: its answer is the answer, even when empty. Google is not asked, and for the
+ *     next 10 minutes a failed search says so instead of going to Google.
+ *   - the server says { provider: "google" } (its switch, SEARCH_PROVIDER, is off): Google, as always, for the next
+ *     10 minutes without asking again.
+ *   - before the server has said either (no answer in 2.5 s, no sign-in, an error): Google for this search.
  * A place from ours carries its pin, so picking it needs no second lookup anywhere. A pick is told to the server
  * (POST /places/pick: what was typed, what was picked, where in the list) so the search learns; never waited on.
  *
@@ -25,9 +27,14 @@ export interface OurPlacesDeps {
   now?: () => number;
 }
 
+/** What a rider reads when our search is on and did not answer. */
+export const SEARCH_FAILED = "We could not search for places just now. Check your connection and try again.";
+
 export function createOurPlaces(deps: OurPlacesDeps) {
   const now = deps.now ?? Date.now;
   let googleUntil = 0;
+  /** Until when the server last said ours is on: a failure then is said, never sent to Google. */
+  let ownUntil = 0;
   /** Pins of places ours showed, by suggestion id and by the words shown, newest last. */
   const byId = new Map<string, OwnSpot>();
   const byLabel = new Map<string, OwnSpot>();
@@ -45,15 +52,24 @@ export function createOurPlaces(deps: OurPlacesDeps) {
 
   const base = () => deps.baseUrl()?.replace(/\/+$/, "") || null;
 
-  /** Ours, or null: then the caller asks Google as before. */
+  /** True while the server has lately said ours is on. */
+  const isOn = () => now() < ownUntil;
+  /** Ours is on and did not answer: said, never Google. Before the server has said, Google as before. */
+  const failed = (): null => {
+    if (isOn()) throw new Error(SEARCH_FAILED);
+    return null;
+  };
+
+  /** Ours (an empty list is an answer), or null: then the caller asks Google as before. */
   async function search(query: string): Promise<OwnPlace[] | null> {
     const typed = query.trim();
     last = null; // a pick only ever speaks for the search just made
-    if (typed.length < 2 || now() < googleUntil) return null;
+    if (now() < googleUntil) return null;
+    if (typed.length < 2) return isOn() ? [] : null;
     const url = base();
     if (!url) return null;
     const token = await deps.token().catch(() => null);
-    if (!token) return null;
+    if (!token) return failed();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
     try {
@@ -61,12 +77,15 @@ export function createOurPlaces(deps: OurPlacesDeps) {
         headers: { authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
-      if (!response.ok) return null;
+      if (!response.ok) return failed();
       const body = (await response.json()) as { provider?: unknown; places?: unknown };
-      if (body?.provider !== "own" || !Array.isArray(body.places)) {
-        if (body?.provider === "google") googleUntil = now() + GOOGLE_FOR_MS;
+      if (body?.provider === "google") {
+        googleUntil = now() + GOOGLE_FOR_MS;
+        ownUntil = 0;
         return null;
       }
+      if (body?.provider !== "own" || !Array.isArray(body.places)) return failed();
+      ownUntil = now() + GOOGLE_FOR_MS;
       const places: OwnPlace[] = [];
       for (const raw of body.places as Record<string, unknown>[]) {
         const { id, name, area, address, lat, lng } = raw ?? {};
@@ -83,9 +102,10 @@ export function createOurPlaces(deps: OurPlacesDeps) {
         keep(byLabel, p.address.toLowerCase(), spot);
         keep(byLabel, (p.subtitle ? `${p.title}, ${p.subtitle}` : p.title).toLowerCase(), spot);
       }
-      return places.length ? places : null;
-    } catch {
-      return null;
+      return places;
+    } catch (error) {
+      if (error instanceof Error && error.message === SEARCH_FAILED) throw error;
+      return failed();
     } finally {
       clearTimeout(timer);
     }
@@ -125,7 +145,7 @@ export function createOurPlaces(deps: OurPlacesDeps) {
       .catch(() => undefined);
   }
 
-  return { search, spotForLabel, spotForId, picked };
+  return { search, spotForLabel, spotForId, picked, isOn };
 }
 
 /**

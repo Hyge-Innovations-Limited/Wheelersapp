@@ -72,9 +72,8 @@ test('switch off on the server: Google, and ours is not asked again for 10 minut
   assert.equal(s.calls.length, 2, 'asked again after 10 minutes');
 });
 
-test('ours down, refusing, slow, signed out or finding nothing: Google for this search, the box is never empty because of us', async () => {
-  for (const answer of [new Error('network'), { status: 500, body: {} }, { status: 429, body: {} }, { body: { provider: 'own', places: [] } }, { body: { nonsense: true } },
-    { body: { provider: 'own', places: [{ id: 1, name: '', lat: 'x' }] } }]) {
+test('before the server has said ours is on: down, refusing, slow, signed out or a bad answer means Google for this search', async () => {
+  for (const answer of [new Error('network'), { status: 500, body: {} }, { status: 429, body: {} }, { body: { nonsense: true } }]) {
     assert.equal(await make(server(answer)).search('ikeja'), null, JSON.stringify(answer?.body ?? String(answer)));
   }
   assert.equal(await make(server({ body: { provider: 'own', places: [MALL] } }), { token: async () => null }).search('ikeja'), null, 'no sign-in');
@@ -88,10 +87,30 @@ test('ours down, refusing, slow, signed out or finding nothing: Google for this 
   assert.ok(Date.now() - started < 3500, 'the 2.5 s time limit answered');
 });
 
-test('ours found nothing and the rider picked Google: the server hears what was typed, with no place and no pin', async () => {
+test('ours on: an empty answer is the answer (no Google), and a failure is said, not sent to Google, for 10 minutes', async () => {
+  let t = 5_000_000;
+  let answer = { body: { provider: 'own', places: [] } };
+  const s = server(() => answer);
+  const ours = make(s, { now: () => t });
+  assert.deepEqual(await ours.search('chisco bus stop'), [], 'nothing found: an empty list, not null');
+  assert.equal(ours.isOn(), true);
+  for (const bad of [new Error('network'), { status: 500, body: {} }, { body: { nonsense: true } }]) {
+    answer = bad;
+    await assert.rejects(ours.search('ikeja'), /could not search for places/, JSON.stringify(bad?.body ?? String(bad)));
+  }
+  assert.deepEqual(await ours.search('i'), [], 'one letter while on: nothing, not Google');
+  t += 10 * 60 * 1000 + 1;
+  answer = new Error('network');
+  assert.equal(await ours.search('ikeja'), null, 'not heard from the server for 10 minutes: Google as before');
+  answer = { body: { provider: 'google' } };
+  assert.equal(await ours.search('ikeja'), null, 'the switch turned off: Google');
+  assert.equal(ours.isOn(), false);
+});
+
+test('ours found nothing and a place from elsewhere was picked: the server hears what was typed, with no place and no pin', async () => {
   const s = server({ body: { provider: 'own', places: [] } });
   const ours = make(s);
-  assert.equal(await ours.search('chisco bus stop'), null);
+  assert.deepEqual(await ours.search('chisco bus stop'), []);
   ours.picked('ChIJgoogle');
   await settle();
   const pick = s.calls.find((c) => c.url.endsWith('/places/pick'));
