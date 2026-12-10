@@ -13,7 +13,12 @@
  */
 
 export const OWN_ID_PREFIX = "own:";
-const TIME_LIMIT_MS = 2_500;
+/**
+ * How long our server may take. Measured from Lagos on 10 Dec 2026: the server (Stockholm) takes 1 to 2.6 s on a fresh
+ * connection, more on weak LTE; 2.5 s turned slow moments into "could not search" (Timi's screenshot). A newer keystroke
+ * replaces the search anyway, so a longer limit never makes anyone wait for an old one.
+ */
+const TIME_LIMIT_MS = 8_000;
 const GOOGLE_FOR_MS = 10 * 60 * 1000;
 const SPOTS_KEPT = 200;
 
@@ -25,6 +30,8 @@ export interface OurPlacesDeps {
   token: () => Promise<string | null>;
   fetch: typeof fetch;
   now?: () => number;
+  /** For tests: the time limit (8 s in the app). */
+  timeLimitMs?: number;
 }
 
 /** What a rider reads when our search is on and did not answer. */
@@ -74,11 +81,16 @@ export function createOurPlaces(deps: OurPlacesDeps) {
     const token = await deps.token().catch(() => null);
     if (!token) return failed();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
+    const timer = setTimeout(() => controller.abort(), deps.timeLimitMs ?? TIME_LIMIT_MS);
     try {
-      const response = await deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}`, {
+      const ask = () => deps.fetch(`${url}/places/search?q=${encodeURIComponent(typed)}`, {
         headers: { authorization: `Bearer ${token}` },
         signal: controller.signal,
+      });
+      // A connection dropped on the way (not our time limit) is tried once more before anything is said.
+      const response = await ask().catch((error) => {
+        if (controller.signal.aborted) throw error;
+        return ask();
       });
       if (response.status === 404) return toGoogle();
       if (!response.ok) return failed();
@@ -155,7 +167,7 @@ export function createOurPlaces(deps: OurPlacesDeps) {
     const token = await deps.token().catch(() => null);
     if (!token) return null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
+    const timer = setTimeout(() => controller.abort(), deps.timeLimitMs ?? TIME_LIMIT_MS);
     try {
       const response = await deps.fetch(`${url}/places/reverse?lat=${lat}&lng=${lng}`, {
         headers: { authorization: `Bearer ${token}` },

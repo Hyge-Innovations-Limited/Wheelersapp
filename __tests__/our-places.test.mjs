@@ -82,9 +82,9 @@ test('ours is the default: down, refusing, slow, signed out or a bad answer is s
   const slow = server(() => new Promise((resolve) => setTimeout(() => resolve({ body: { provider: 'own', places: [MALL] } }), 5000)));
   const started = Date.now();
   // The stand-in ignores the abort, so the time limit is what answers.
-  const quick = make({ fetch: (url, init) => Promise.race([slow.fetch(url, init), new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))]) });
+  const quick = make({ fetch: (url, init) => Promise.race([slow.fetch(url, init), new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))]) }, { timeLimitMs: 2500 });
   await assert.rejects(quick.search('ikeja'), /could not search/);
-  assert.ok(Date.now() - started < 3500, 'the 2.5 s time limit answered');
+  assert.ok(Date.now() - started < 3500, 'the time limit answered, and an aborted search is not tried again');
 });
 
 test('an empty answer is the answer; the server saying google, or an older server with no such route (404): Google for 10 minutes', async () => {
@@ -142,4 +142,26 @@ test('a Google pick after ours had answers, or a pick from an older search: noth
   ours.picked(`${OWN_ID_PREFIX}osm:9`); // not in the last list: a recent place
   await settle();
   assert.equal(s.calls.filter((c) => c.url.endsWith('/places/pick')).length, 0);
+});
+
+test('a connection dropped on the way is tried once more before anything is said (Lagos to the server on weak LTE)', async () => {
+  let asked = 0;
+  const flaky = { fetch: async () => {
+    asked += 1;
+    if (asked === 1) throw new TypeError('Network request failed');
+    return { ok: true, status: 200, json: async () => ({ provider: 'own', places: [MALL] }) };
+  } };
+  const found = await make(flaky).search('ikeja');
+  assert.equal(found[0].title, 'Ikeja City Mall');
+  assert.equal(asked, 2);
+  let twice = 0;
+  const down = { fetch: async () => { twice += 1; throw new TypeError('Network request failed'); } };
+  await assert.rejects(make(down).search('ikeja'), /could not search/);
+  assert.equal(twice, 2, 'tried twice, then said');
+});
+
+test('the time limit in the app is 8 s: a slow answer within it is shown, not "could not search"', async () => {
+  const s = server(() => new Promise((resolve) => setTimeout(() => resolve({ body: { provider: 'own', places: [MALL] } }), 3000)));
+  const found = await make(s).search('ikeja');
+  assert.equal(found[0].title, 'Ikeja City Mall', 'a 3 s answer (Lagos, weak LTE) arrives');
 });
