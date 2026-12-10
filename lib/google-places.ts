@@ -13,7 +13,7 @@ export type PlaceSuggestion = {
   subtitle: string;
   icon: "location-on" | "storefront" | "flight" | "history";
   address: string;
-  /** Google's, through our server: the list shows "Powered by Google" under it. */
+  /** Google's, through our server: the list shows "Google Maps" under it (Google's rule with no Google map). */
   fromGoogle?: boolean;
 };
 
@@ -85,6 +85,23 @@ export function rememberPickedPlace(label: string, placeId: string): void {
     .catch(() => null)
     .finally(() => pickedPlaces.delete(key));
   pickedPlaces.set(key, lookup);
+}
+
+/** What a rider reads when a picked place's pin could not be found (as the ride page says it). */
+export const PICK_FAILED = "Could not look that up. Try again.";
+
+/**
+ * A Google suggestion (through our server) picked: waits for its pin, as the ride page does, so the screen moves on
+ * only with a place it can book. Null when it is ready; else the line to show (not found, no answer, outside Lagos).
+ */
+export async function confirmGooglePick(label: string, placeId: string): Promise<string | null> {
+  const address = label.trim();
+  rememberPickedPlace(address, placeId);
+  const key = address.toLowerCase();
+  const spot = exactPlaces.get(key) ?? (await pickedPlaces.get(key)) ?? null;
+  if (!spot) return PICK_FAILED;
+  if (!isInLagos(spot.lat, spot.lng)) return OUTSIDE_LAGOS_LINE;
+  return null;
 }
 
 /** Where a Google place is, by its id: the location field only, the cheapest lookup there is. */

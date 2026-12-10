@@ -21,6 +21,7 @@ import type { RideEstimateResponse } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import {
+  confirmGooglePick,
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
   rememberPickedPlace,
@@ -787,7 +788,23 @@ export default function DestinationSearchScreen() {
     setActiveInline(null);
   };
 
-  const handlePlaceSelection = (place: PlaceSuggestion) => {
+  const pickingRef = useRef(false);
+  const handlePlaceSelection = async (place: PlaceSuggestion) => {
+    // Google's (through our server): its pin first, as the ride page does; the field fills only once it is bookable.
+    if (place.fromGoogle) {
+      if (pickingRef.current) return;
+      pickingRef.current = true;
+      setIsSearching(true);
+      setSearchError(null);
+      const problem = await confirmGooglePick(formatSuggestionValue(place), place.id).finally(() => {
+        pickingRef.current = false;
+        setIsSearching(false);
+      });
+      if (problem) {
+        setSearchError(problem);
+        return;
+      }
+    }
     void saveRecentPlaceSearch(place)
       .then((next) => setRecentPlaces(next))
       .catch(() => {});
@@ -1086,8 +1103,8 @@ export default function DestinationSearchScreen() {
           />
         ))}
         {listedProviderResults.some((item) => item.fromGoogle) ? (
-          <RText color={colors.muted} style={styles.poweredBy} variant="small">
-            Powered by Google
+          <RText color={colors.muted} numberOfLines={1} style={styles.poweredBy} variant="small">
+            Google Maps
           </RText>
         ) : null}
 

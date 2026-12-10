@@ -12,8 +12,8 @@
  * Google, last (Timi, 10 Dec 2026: "9 Tayo Joseph Street" was only in Google): every search says the app can show
  * Google's (&g=1) and carries one search session (&session=, new after a pick or 3 minutes). When neither of ours has
  * the words, the server lists Google's first, marked google and without a pin; picking one asks our server for its pin
- * (GET /places/place, same session, so Google bills the typing and the pick as one). The screen shows "Powered by
- * Google" under a list with one in it. The app's own Google key is never used for this.
+ * (GET /places/place, same session, so Google bills the typing and the pick as one). The screen shows "Google Maps"
+ * under a list with one in it (Google's rule with no Google map). The app's own Google key is never used for this.
  *
  * No Expo imports here: lib/our-places-setup.ts plugs in the server address, the sign-in and fetch; the tests their own.
  */

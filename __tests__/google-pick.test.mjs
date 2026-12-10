@@ -1,7 +1,7 @@
 /**
  * Google, last, through our server (Timi, 10 Dec 2026: "9 Tayo Joseph Street" was only in Google). The real search
  * and pick path the screens use (lib/google-places.ts over lib/our-places.ts): Google's suggestion is marked for the
- * "Powered by Google" line, its pin comes from our server on pick, in the search's session, and booking waits for it.
+ * "Google Maps" line, its pin comes from our server on pick, in the search's session, and booking waits for it.
  * The app's own Google key is never used for it.
  *
  *   node --test __tests__/google-pick.test.mjs
@@ -25,7 +25,7 @@ execFileSync('npx', ['esbuild', entry, '--bundle', '--platform=node', '--format=
   `--alias:expo-constants=${join(here, 'stubs/expo-constants.cjs')}`, '--define:__DEV__=false', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
 process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY = 'app-key-never-used-here';
 const require = createRequire(import.meta.url);
-const { configureOurPlaces, fetchGooglePlaceSuggestions, rememberPickedPlace, resolvePlaceQuery } = require(outFile);
+const { configureOurPlaces, confirmGooglePick, fetchGooglePlaceSuggestions, rememberPickedPlace, resolvePlaceQuery, PICK_FAILED } = require(outFile);
 
 const TAYO = { id: 'gChIJtayoJoseph9abc', name: '9 Tayo Joseph Street', area: 'Surulere, Lagos', address: '9 Tayo Joseph Street, Surulere, Lagos', kind: 'place', google: true };
 const JOSEPH = { id: 'p00000000000000j1', name: '9 Joseph Street', area: 'Ikeja, Lagos', address: '9 Joseph Street, Ikeja, Lagos', kind: 'street', lat: 6.6, lng: 3.35 };
@@ -48,7 +48,7 @@ const fetch = async (url) => {
 configureOurPlaces({ baseUrl: () => 'https://api.test', token: async () => 'tok', fetch, newSession: () => `sessNUMBER${++n}` });
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-test('the list: Google\'s first and marked (the screens show "Powered by Google"), ours unmarked', async () => {
+test('the list: Google\'s first and marked (the screens show "Google Maps"), ours unmarked', async () => {
   const list = await fetchGooglePlaceSuggestions('9 tayo joseph');
   assert.deepEqual(list.map((s) => [s.title, s.subtitle, s.fromGoogle === true]), [
     ['9 Tayo Joseph Street', 'Surulere, Lagos', true],
@@ -82,4 +82,14 @@ test('typed and sent without picking: Google\'s first answer is resolved through
 test('outside Lagos: the pin is refused as everywhere', async () => {
   // Abeokuta: our server says 404 for it; if it ever did not, the app still refuses.
   await assert.rejects(resolvePlaceQuery('kuto'), /outside Lagos/);
+});
+
+test('a screen waits for a Google pick\'s pin before moving on: ready, not found, or outside Lagos, said at the tap', async () => {
+  const [tayo] = await fetchGooglePlaceSuggestions('9 tayo joseph str');
+  assert.equal(await confirmGooglePick(`${tayo.title}, ${tayo.subtitle}`, tayo.id), null, 'ready: the field may fill');
+  const [nowhere] = await fetchGooglePlaceSuggestions('nowhere again');
+  assert.equal(await confirmGooglePick(nowhere.address, nowhere.id), PICK_FAILED);
+  assert.equal(PICK_FAILED, 'Could not look that up. Try again.', 'the ride page\'s words');
+  const [kuto] = await fetchGooglePlaceSuggestions('kuto again');
+  assert.match(await confirmGooglePick(kuto.address, kuto.id), /only in Lagos/);
 });

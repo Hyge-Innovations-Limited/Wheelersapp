@@ -19,7 +19,7 @@ import type { GroupRideGenderPreference } from "@/lib/api";
 import {
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
-  rememberPickedPlace,
+  confirmGooglePick,
   type PlaceSuggestion,
 } from "@/lib/google-places";
 import { useAppLocation } from "@/lib/location";
@@ -95,6 +95,8 @@ export default function GroupRideDestinationScreen() {
   const [providerSuggestions, setProviderSuggestions] = useState<PlaceSuggestion[]>([]);
   const [recentPlaces, setRecentPlaces] = useState<PlaceSuggestion[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  /** A Google pick whose pin could not be found: said over the list, the field left as it was. */
+  const [pickError, setPickError] = useState<string | null>(null);
 
   const genderPreference = normalizeGenderPreference(params.genderPreference);
 
@@ -254,6 +256,7 @@ export default function GroupRideDestinationScreen() {
   };
 
   const handleSearchChange = (value: string) => {
+    setPickError(null);
     setSearchQuery(value);
     writeToActiveField(value);
   };
@@ -270,14 +273,25 @@ export default function GroupRideDestinationScreen() {
     }
   };
 
-  const handlePlaceSelection = (place: PlaceSuggestion) => {
+  const pickingRef = useRef(false);
+  const handlePlaceSelection = async (place: PlaceSuggestion) => {
+    // Google's (through our server): its pin first, as the ride page does; the field fills only once it is bookable.
+    if (place.fromGoogle) {
+      if (pickingRef.current) return;
+      pickingRef.current = true;
+      setPickError(null);
+      setIsSearching(true);
+      const problem = await confirmGooglePick(formatSuggestionValue(place), place.id).finally(() => {
+        pickingRef.current = false;
+        setIsSearching(false);
+      });
+      if (problem) { setPickError(problem); return; }
+    }
     void saveRecentPlaceSearch(place)
       .then((next) => setRecentPlaces(next))
       .catch(() => {});
 
     Keyboard.dismiss();
-    // Google's (through our server): its pin fetched now, in the search's session, for when the trip is priced.
-    if (place.fromGoogle) rememberPickedPlace(formatSuggestionValue(place), place.id);
     writeToActiveField(formatSuggestionValue(place));
     setSearchQuery("");
   };
@@ -487,6 +501,11 @@ export default function GroupRideDestinationScreen() {
               </View>
 
               <View style={styles.resultsSection}>
+                {pickError && !isSearching ? (
+                  <AppText accessibilityLiveRegion="polite" variant="bodySmall" color={theme.colors.danger}>
+                    {pickError}
+                  </AppText>
+                ) : null}
                 {isSearching ? (
                   <View style={styles.emptyState}>
                     <AppText variant="bodyMedium">Searching places...</AppText>
@@ -524,8 +543,8 @@ export default function GroupRideDestinationScreen() {
                       />
                     ))}
                     {providerResults.some((item) => item.fromGoogle) ? (
-                      <AppText variant="bodySmall" color={theme.colors.muted} style={styles.poweredBy}>
-                        Powered by Google
+                      <AppText numberOfLines={1} variant="bodySmall" color={theme.colors.muted} style={styles.poweredBy}>
+                        Google Maps
                       </AppText>
                     ) : null}
                   </View>

@@ -24,7 +24,7 @@ import { toUserMessage } from "@/lib/error-messages";
 import {
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
-  rememberPickedPlace,
+  confirmGooglePick,
   type PlaceSuggestion,
 } from "@/lib/google-places";
 import {
@@ -225,6 +225,9 @@ function PlaceEditor({
   const [choice, setChoice] = useState<NameChoice>(choices[0]!);
   const [customName, setCustomName] = useState("");
   const [address, setAddress] = useState("");
+  /** A Google pick whose pin could not be found: said here, the address left empty. */
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -354,7 +357,7 @@ function PlaceEditor({
                 accessibilityLabel="Search address"
                 autoCorrect={false}
                 autoFocus={!!place}
-                onChangeText={setQuery}
+                onChangeText={(value) => { setQuery(value); setPickError(null); }}
                 placeholder="Search address"
                 ref={addressRef}
                 returnKeyType="search"
@@ -366,14 +369,16 @@ function PlaceEditor({
                 </RText>
               ) : null}
 
-              {error && !isSearching ? (
+              {(error && !isSearching) || pickError ? (
                 <View accessibilityLiveRegion="polite" style={styles.searchError}>
                   <Ionicons color={colors.danger} name="alert-circle-outline" size={18} />
                   <RText color={colors.danger} style={styles.flexText} variant="small">
-                    {error}
+                    {pickError ?? error}
                   </RText>
                 </View>
               ) : null}
+
+              {picking ? <ActivityIndicator color={colors.orangeText} style={styles.spinner} /> : null}
 
               {isSearching && suggestions.length === 0 ? (
                 <ActivityIndicator color={colors.orangeText} style={styles.spinner} />
@@ -386,9 +391,15 @@ function PlaceEditor({
                         accessibilityLabel={formatSuggestionValue(item)}
                         accessibilityRole="button"
                         key={`${item.id}-${index}`}
-                        onPress={() => {
-                          // Google's (through our server): its pin fetched now, in the search's session.
-                          if (item.fromGoogle) rememberPickedPlace(formatSuggestionValue(item), item.id);
+                        onPress={async () => {
+                          // Google's (through our server): its pin first, as the ride page does.
+                          if (item.fromGoogle) {
+                            if (picking) return;
+                            setPicking(true);
+                            setPickError(null);
+                            const problem = await confirmGooglePick(formatSuggestionValue(item), item.id).finally(() => setPicking(false));
+                            if (problem) { setPickError(problem); return; }
+                          }
                           setAddress(formatSuggestionValue(item));
                         }}
                         style={({ pressed }) => [styles.resultRow, pressed ? styles.pressed : null]}>
@@ -409,8 +420,8 @@ function PlaceEditor({
               </View>
 
               {typed && suggestions.some((item) => item.fromGoogle) ? (
-                <RText color={colors.muted} style={styles.poweredBy} variant="small">
-                  Powered by Google
+                <RText color={colors.muted} numberOfLines={1} style={styles.poweredBy} variant="small">
+                  Google Maps
                 </RText>
               ) : null}
 
