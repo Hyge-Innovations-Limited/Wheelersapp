@@ -215,6 +215,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   // Fixes looked up, and the newest one whose name is shown (lib: updateCurrentLocation).
   const fixNumberRef = useRef(0);
   const namedFixRef = useRef(0);
+  // The newest GPS fix, so a name that comes back late lands on where the phone is now.
+  const latestFixRef = useRef<{ lat: number; lng: number; accuracy: number | null } | null>(null);
 
   // The point a pickup of "where I am" is sent as, kept under its address.
   // Moved on a real move or a sharper fix, not on every few metres of GPS
@@ -251,6 +253,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         Math.abs(cached.lat - latitude) < 0.00055 &&
         Math.abs(cached.lng - longitude) < 0.00055;
 
+      latestFixRef.current = { lat: latitude, lng: longitude, accuracy };
       // Coordinates land NOW — matching, the map arrow and GPS pings must
       // never wait on a network geocoder.
       setGpsLocation({
@@ -271,11 +274,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
       const showName = (address: string) => {
         namedFixRef.current = Math.max(namedFixRef.current, fix);
-        lastAddressRef.current = { lat: latitude, lng: longitude, address };
-        pinExactSpot(address, latitude, longitude, accuracy);
-        // Attach the label only if the fix hasn't moved on meanwhile.
+        // A name that comes back late still names where the phone is now, if the phone is within the same
+        // 60 metres: the fixes that came meanwhile reused the old name and asked for none. It used to be attached
+        // only to the very same point, so our server's name (a second or two from Lagos) was dropped and Apple's
+        // stayed (Timi, 10 Dec 2026: still "Ebun Street" on Razak Balogun Street).
+        const latest = latestFixRef.current;
+        const here = latest && metresBetween(latest, { lat: latitude, lng: longitude }) < 60
+          ? latest
+          : { lat: latitude, lng: longitude, accuracy };
+        lastAddressRef.current = { lat: here.lat, lng: here.lng, address };
+        pinExactSpot(address, here.lat, here.lng, here.accuracy);
         setGpsLocation((prev) =>
-          prev && prev.lat === latitude && prev.lng === longitude
+          prev && prev.lat === here.lat && prev.lng === here.lng
             ? { ...prev, address }
             : prev,
         );

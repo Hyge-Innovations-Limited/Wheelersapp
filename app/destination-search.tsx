@@ -811,6 +811,9 @@ export default function DestinationSearchScreen() {
 
   const handleUseCurrentLocation = () => {
     if (currentLocation?.address) {
+      // Still "where I am": a better name for the same spot (our server's, a second or two later) replaces it,
+      // as it does in a From the rider never touched.
+      autoPickupRef.current = currentLocation.address;
       handleSuggestionPress(currentLocation.address);
       return;
     }
