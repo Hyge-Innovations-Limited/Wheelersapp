@@ -12,6 +12,9 @@ export const ACCURACY_CAP_M = 30;
 /** A fresh fix is waited for this long; then the last one is used if it is younger than LAST_FIX_MAX_AGE_MS. */
 export const FRESH_FIX_WAIT_MS = 8_000;
 export const LAST_FIX_MAX_AGE_MS = 15_000;
+/** A last-known fix this young and this exact is taken at once, so an honest driver does not wait. */
+export const QUICK_FIX_MAX_AGE_MS = 5_000;
+export const QUICK_FIX_MAX_ACCURACY_M = 30;
 
 export type ArrivalFix = {
   lat: number;
@@ -25,15 +28,32 @@ export type ArrivalFix = {
 };
 
 /** The fields added to the ride:arrived / ride:start payload. Old servers ignore them. */
-export type ArrivalGeo = {
+export type ArrivalFixGeo = {
   lat: number;
   lng: number;
   accuracyM?: number;
   fixAt: string;
+  /** How old the fix was when sent, on the phone's own clock (ms). */
+  fixAgeMs: number;
   mocked: boolean;
   /** True only when the driver saw the warning and tapped "I'm here". */
   far: boolean;
 };
+
+/** Why there was no fix. */
+export type NoFixReason = 'denied' | 'off' | 'timeout' | 'error';
+/** No fix: sent as `geo: { none: reason }`. Nothing is sent only when the ride has no pickup point. */
+export type ArrivalNoFix = { none: NoFixReason };
+export type ArrivalGeo = ArrivalFixGeo | ArrivalNoFix;
+
+/** What reading the fix gave. */
+export type ArrivalRead = { fix: ArrivalFix } | { none: NoFixReason };
+
+/** The fields to merge into the message payload: the fix's fields flat, or `{ geo: { none } }`. */
+export function geoPayload(geo: ArrivalGeo | undefined): Record<string, unknown> {
+  if (!geo) return {};
+  return 'none' in geo ? { geo: { none: geo.none } } : { ...geo };
+}
 
 type Point = { lat: number; lng: number };
 
@@ -62,42 +82,58 @@ export function warningText(distanceM: number, mocked = false): string {
   return `You're ${formatDistance(distanceM)} from the pickup.`;
 }
 
-export function geoFromFix(fix: ArrivalFix, far: boolean): ArrivalGeo {
+export function geoFromFix(fix: ArrivalFix, far: boolean, now: number = Date.now()): ArrivalFixGeo {
   return {
     lat: fix.lat,
     lng: fix.lng,
     ...(fix.accuracyM !== null && Number.isFinite(fix.accuracyM) ? { accuracyM: fix.accuracyM } : {}),
     fixAt: new Date(fix.at).toISOString(),
+    fixAgeMs: Math.round(now - fix.at),
+    
     mocked: fix.mocked,
     far,
   };
 }
 
 /**
- * A fresh fix at the best accuracy, waited for up to `waitMs`; failing that the last one if it is under
- * `maxAgeMs` old; failing that null (no location fields are sent and no warning shown).
+ * The phone's position for the check. The last-known fix is read at the same time as the fresh one: if it is
+ * under 5 s old and within 30 m it is taken at once. Otherwise a fresh fix is waited for up to `waitMs` (8 s);
+ * failing that the last one if it is under 15 s old; failing that nothing, with the reason.
  */
 export async function readArrivalFix(deps: {
   getFresh: () => Promise<ArrivalFix | null>;
   getLast: (maxAgeMs: number) => Promise<ArrivalFix | null>;
+  /** Says "denied" (no permission) or "off" (location services off), else null. */
+  whyNone?: () => Promise<'denied' | 'off' | null>;
   now?: () => number;
   waitMs?: number;
   maxAgeMs?: number;
-}): Promise<ArrivalFix | null> {
+}): Promise<ArrivalRead> {
   const now = deps.now ?? Date.now;
   const waitMs = deps.waitMs ?? FRESH_FIX_WAIT_MS;
   const maxAgeMs = deps.maxAgeMs ?? LAST_FIX_MAX_AGE_MS;
+  let threw = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const fresh = await Promise.race([
-    deps.getFresh().catch(() => null),
-    new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), waitMs);
-    }),
-  ]);
+  const lastP = deps.getLast(maxAgeMs).catch(() => null);
+  const quick = lastP.then((l) =>
+    l && now() - l.at <= QUICK_FIX_MAX_AGE_MS && l.accuracyM !== null && l.accuracyM <= QUICK_FIX_MAX_ACCURACY_M
+      ? l
+      : new Promise<never>(() => {}),
+  );
+  const fresh = deps.getFresh().catch(() => {
+    threw = true;
+    return null;
+  });
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), waitMs);
+  });
+  const first = await Promise.race([quick, fresh, timeout]);
   if (timer) clearTimeout(timer);
-  if (fresh) return fresh;
-  const last = await deps.getLast(maxAgeMs).catch(() => null);
-  return last && now() - last.at <= maxAgeMs ? last : null;
+  if (first) return { fix: first };
+  const last = await lastP;
+  if (last && now() - last.at <= maxAgeMs) return { fix: last };
+  const why = await (deps.whyNone?.() ?? Promise.resolve(null)).catch(() => null);
+  return { none: why ?? (threw ? 'error' : 'timeout') };
 }
 
 /** A real pickup: finite, and not 0,0 (backfilled bids have no point). */
@@ -124,75 +160,49 @@ export async function guardedCheck(
   }
 }
 
-/** How long to wait for the warning modal to finish closing before carrying on anyway. */
-export const IOS_CLOSE_SAFETY_MS = 1_500;
-export const ANDROID_CLOSE_FALLBACK_MS = 400;
-export function closeWaitMs(platform: string): number {
-  return platform === 'ios' ? IOS_CLOSE_SAFETY_MS : ANDROID_CLOSE_FALLBACK_MS;
-}
-
-/**
- * Resolves when the warning modal has finished closing: at once if none was shown; on its dismiss event
- * (iOS has one; Android does not); or, as a safety, after `closeWaitMs` counted from the moment the modal was
- * really hidden (`whenHidden` calls back then), never from before. On iOS two modals cannot show at once, so
- * the next one waits for this.
- */
-export function waitForWarningClosed(args: {
-  warned: boolean;
-  platform: string;
-  /** Registers the callback the modal's onDismiss will call. */
-  onDismiss: (done: () => void) => void;
-  /** Calls back once the warning has been set hidden (at once if it already is). */
-  whenHidden: (start: () => void) => void;
-  waitMs?: number;
-}): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (!args.warned) return resolve();
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = () => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      resolve();
-    };
-    args.onDismiss(done);
-    args.whenHidden(() => {
-      if (!settled) timer = setTimeout(done, args.waitMs ?? closeWaitMs(args.platform));
-    });
-  });
-}
-
 export type ArrivalChoice = 'go' | 'here';
 
 /**
- * The whole step. Resolves when it is done: sent (near, no fix, or "I'm here") or not sent ("Go to pickup").
- * Rejects when the send fails, so the caller's own error message works as before.
- * Returns true when the message was sent.
+ * The whole step. Resolves when it is done: sent (near, no fix, or "I'm here") or not sent ("Go to pickup", or the
+ * ride is no longer the current one when it is time to send). Rejects when the send fails, so the caller's own
+ * error message works as before. Returns true when the message was sent.
+ * No pickup point: sent with nothing added. No fix: sent as `{ none: reason }`.
  */
 export async function runArrivalCheck(args: {
   pickup: Point | null | undefined;
-  readFix: () => Promise<ArrivalFix | null>;
+  readFix: () => Promise<ArrivalRead | null>;
   send: (geo?: ArrivalGeo) => Promise<void>;
   /** Shows the warning; resolves with the driver's choice. */
   ask: (distanceM: number, mocked: boolean) => Promise<ArrivalChoice>;
+  /** Is this still the ride (and status) the tap was for? Asked right before sending. Default: yes. */
+  stillCurrent?: () => boolean;
+  now?: () => number;
 }): Promise<boolean> {
+  const current = args.stillCurrent ?? (() => true);
+  const now = args.now ?? Date.now;
   const pickup = hasPickup(args.pickup) ? args.pickup : null;
-  const read = pickup ? await args.readFix().catch(() => null) : null;
-  // A fix with no real coordinates is no fix.
-  const fix = read && Number.isFinite(read.lat) && Number.isFinite(read.lng) ? read : null;
-  if (!fix || !pickup) {
+  if (!pickup) {
+    if (!current()) return false;
     await args.send();
+    return true;
+  }
+  const read: ArrivalRead = (await args.readFix().catch(() => null)) ?? { none: 'error' };
+  // A fix with no real coordinates is no fix.
+  const fix = 'fix' in read && Number.isFinite(read.fix.lat) && Number.isFinite(read.fix.lng) ? read.fix : null;
+  if (!fix) {
+    if (!current()) return false;
+    await args.send({ none: 'none' in read ? read.none : 'error' });
     return true;
   }
   const distanceM = distanceMetres(fix, pickup);
   if (!needsWarning(distanceM, fix.accuracyM, fix.mocked)) {
-    await args.send(geoFromFix(fix, false));
+    if (!current()) return false;
+    await args.send(geoFromFix(fix, false, now()));
     return true;
   }
   const choice = await args.ask(distanceM, fix.mocked);
-  if (choice === 'go') return false;
-  await args.send(geoFromFix(fix, true));
+  if (choice === 'go' || !current()) return false;
+  await args.send(geoFromFix(fix, true, now()));
   return true;
 }
 

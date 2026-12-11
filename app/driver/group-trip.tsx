@@ -13,6 +13,7 @@ import { EmergencyButton } from '@/components/emergency-button';
 import { StatusPill } from '@/components/StatusPill';
 import { TripCallButton } from '@/components/TripCallButton';
 import { TripChatButton } from '@/components/TripChatButton';
+import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
 import { seatPickup, type ArrivalGeo } from '@/lib/arrival-check';
 import { TripCodeSheet } from '@/components/TripCodeSheet';
@@ -42,14 +43,22 @@ export default function DriverGroupTripScreen() {
   const { session, groupSeat, answerWaiting, cancelTrip, clearCompleted, finishGroupTrip, syncActiveRide, sendGps, chatMessages, sendChatMessage } = useDriverSession();
   const { currentLocation } = useAppLocation();
   const arrival = useArrivalGuard();
-  // Where the phone was when this seat's Start was tapped: kept while its trip code or waiting question is answered.
-  const startGeoRef = useRef<ArrivalGeo | undefined>(undefined);
+  // Where the phone was when each seat's Start was tapped (by seat): kept while its trip code or waiting question is answered.
+  const startGeoRef = useRef<Record<string, ArrivalGeo | undefined>>({});
+  // The session as it is now (the tap's closure is older): checked right before sending.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  // The seat is still on this trip, and not finished.
+  const seatStillOpen = (seatRideId: string) => () => {
+    const live = sessionRef.current.currentRide;
+    const seat = live?.group ? seatOf(live.group, seatRideId) : undefined;
+    return Boolean(seat) && seat!.status !== 'COMPLETED' && seat!.status !== 'CANCELLED';
+  };
   const ride = session.currentRide;
   const group = ride?.group;
 
   const [nowMs, setNowMs] = useState(Date.now());
   const [busy, setBusy] = useState(false);
-  const [codeKey, setCodeKey] = useState(0);
   const [codeFor, setCodeFor] = useState<DriverGroupSeat | null>(null);
   const [unpaid, setUnpaid] = useState<{ seat: DriverGroupSeat; minutes: number; amountNgn: number } | null>(null);
   // "Yes, start" sent and not answered yet (one tap, one start).
@@ -167,7 +176,7 @@ export default function DriverGroupTripScreen() {
     if (options?.startAnyway) {
       void run(async () => {
         try {
-          await groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current });
+          await groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current[seat.rideId] });
         } catch (err) {
           setStartingAnyway(false);
           throw err;
@@ -180,19 +189,14 @@ export default function DriverGroupTripScreen() {
         const sent = await arrival.check(
           seatPickup(group, seat.rideId),
           async (geo) => {
-            startGeoRef.current = geo;
+            startGeoRef.current[seat.rideId] = geo;
             // With a code, nothing is sent yet: the code sheet sends it.
             if (seat.tripCodeRequired) return;
             await groupSeat('start', seat.rideId, undefined, { geo });
           },
-          () => { startGeoRef.current = undefined; },
+          { onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }, stillCurrent: seatStillOpen(seat.rideId) },
         );
-        if (sent && seat.tripCodeRequired) {
-          // After the warning has closed: two modals at once do not show on iOS.
-          await arrival.closed();
-          setCodeKey((k) => k + 1);
-          setCodeFor(seat);
-        }
+        if (sent && seat.tripCodeRequired) setCodeFor(seat);
       } catch (err) {
         setStartingAnyway(false);
         throw err;
@@ -223,8 +227,8 @@ export default function DriverGroupTripScreen() {
     ]);
 
   return (
+    <ArrivalLayer warningUp={arrival.warningUp} warning={arrival.warning}>
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
-      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.offWhite} />
       <View style={styles.header}>
         <StatusPill dotColor={theme.colors.orange} label={`GROUP RIDE · ${group.seats.length} RIDERS`} variant="dark" />
@@ -238,10 +242,11 @@ export default function DriverGroupTripScreen() {
           seat={next.seat}
           nowMs={nowMs}
           busy={busy}
+          checking={arrival.checking}
           chatMessages={chatMessages}
           sendChatMessage={sendChatMessage}
           onNavigate={() => navigateTo(next.stop)}
-          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo })).then(() => undefined), 'Could not mark arrived. Try again.')}
+          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo }), { stillCurrent: seatStillOpen(next.seat.rideId) }).then(() => undefined), 'Could not mark arrived. Try again.')}
           onStart={() => start(next.seat)}
           onDrop={() => drop(next.stop, next.seat)}
           onSkip={() => skip(next.seat)}
@@ -291,12 +296,11 @@ export default function DriverGroupTripScreen() {
       ) : null}
 
       <TripCodeSheet
-        key={codeKey}
         visible={codeFor !== null}
         rideId={codeFor?.rideId ?? ''}
         riderName={codeFor?.riderName}
         onClose={() => setCodeFor(null)}
-        onSubmit={(code) => (codeFor ? groupSeat('start', codeFor.rideId, code || undefined, { geo: startGeoRef.current }) : Promise.resolve())}
+        onSubmit={(code) => (codeFor ? groupSeat('start', codeFor.rideId, code || undefined, { geo: startGeoRef.current[codeFor.rideId] }) : Promise.resolve())}
         onStarted={() => setCodeFor(null)}
       />
       <WaitingUnpaidSheet
@@ -310,6 +314,7 @@ export default function DriverGroupTripScreen() {
         onNo={() => setUnpaid(null)}
       />
     </AppScreen>
+    </ArrivalLayer>
   );
 }
 
@@ -318,6 +323,7 @@ function NextStop({
   seat,
   nowMs,
   busy,
+  checking,
   chatMessages,
   sendChatMessage,
   onNavigate,
@@ -331,6 +337,8 @@ function NextStop({
   seat: DriverGroupSeat;
   nowMs: number;
   busy: boolean;
+  /** The arrival check is running (the button says so); other work shows plain "Submitting…". */
+  checking: boolean;
   chatMessages: ReturnType<typeof useDriverSession>['chatMessages'];
   sendChatMessage: ReturnType<typeof useDriverSession>['sendChatMessage'];
   onNavigate: () => void;
@@ -375,11 +383,11 @@ function NextStop({
       {action === 'arrive' ? (
         <View style={styles.row}>
           <AppButton title="Navigate" variant="ghost" onPress={onNavigate} style={styles.flex} />
-          <AppButton title="Arrived" onPress={onArrive} loading={busy} loadingTitle="Checking…" style={styles.flex} />
+          <AppButton title="Arrived" onPress={onArrive} loading={busy} loadingTitle={checking ? 'Checking…' : undefined} style={styles.flex} />
         </View>
       ) : action === 'code' ? (
         <>
-          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} loadingTitle="Checking…" />
+          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} loadingTitle={checking ? 'Checking…' : undefined} />
           {canContinueWithout(seat, nowMs) ? (
             <AppButton title={`Go on without ${seat.riderName}`} variant="danger" onPress={onSkip} disabled={busy} />
           ) : null}

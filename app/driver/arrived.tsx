@@ -22,6 +22,7 @@ import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
 import { useDriverSession } from '@/lib/driver-session';
 import { DEFAULT_WAITING, minutesSeconds, waitingClock } from '@/lib/waiting';
 import { useResponsive } from '@/lib/responsive';
+import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
 import type { ArrivalGeo } from '@/lib/arrival-check';
 import { theme } from '@/theme';
@@ -49,9 +50,12 @@ export default function DriverArrivedScreen() {
   const [nowMs, setNowMs] = useState(Date.now());
   const [copied, setCopied] = useState(false);
   const [codeSheetOpen, setCodeSheetOpen] = useState(false);
-  const [codeSheetKey, setCodeSheetKey] = useState(0);
-  // Start trip tapped and not yet sent or handed to the code sheet (the button shows it).
+  // Start trip tapped and not yet sent or handed to the code sheet: the ref stops a second tap, the state shows it.
+  const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
+  // The session as it is now (the tap's closure is older): checked right before sending.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   // The rider's wallet could not cover the waiting: the driver is asked before the trip starts.
   const [unpaid, setUnpaid] = useState<{ minutes: number; amountNgn: number } | null>(null);
   const [startingAnyway, setStartingAnyway] = useState(false);
@@ -103,8 +107,9 @@ export default function DriverArrivedScreen() {
   };
 
   const handleStartTrip = async () => {
-    if (starting) return;
+    if (startingRef.current) return;
     // The rider's 4-digit trip code first, when this trip has one.
+    startingRef.current = true;
     setStarting(true);
     try {
       const sent = await arrival.check(
@@ -115,18 +120,19 @@ export default function DriverArrivedScreen() {
           if (ride.tripCodeRequired) return;
           await startTrip(ride.rideId, undefined, { geo });
         },
-        () => { startGeoRef.current = undefined; },
+        {
+          onBegin: () => { startGeoRef.current = undefined; },
+          stillCurrent: () => {
+            const live = sessionRef.current;
+            return live.currentRide?.rideId === ride.rideId && (live.status === 'navigating' || live.status === 'arrived');
+          },
+        },
       );
-      if (sent && ride.tripCodeRequired) {
-        // After the warning has closed: two modals at once do not show on iOS.
-        await arrival.closed();
-        // A new key each time: a sheet that thinks it is open but never showed is presented afresh.
-        setCodeSheetKey((k) => k + 1);
-        setCodeSheetOpen(true);
-      }
+      if (sent && ride.tripCodeRequired) setCodeSheetOpen(true);
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
     } finally {
+      startingRef.current = false;
       setStarting(false);
     }
   };
@@ -181,8 +187,8 @@ export default function DriverArrivedScreen() {
   };
 
   return (
+    <ArrivalLayer warningUp={arrival.warningUp} warning={arrival.warning}>
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
-      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.offWhite} />
 
       <View style={styles.headerSection}>
@@ -261,7 +267,6 @@ export default function DriverArrivedScreen() {
 
       <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || starting || startingAnyway} loadingTitle={startingAnyway ? undefined : 'Checking…'} />
       <TripCodeSheet
-        key={codeSheetKey}
         visible={codeSheetOpen}
         rideId={ride.rideId}
         riderName={ride.riderName}
@@ -287,6 +292,7 @@ export default function DriverArrivedScreen() {
         </Pressable>
       )}
     </AppScreen>
+    </ArrivalLayer>
   );
 }
 

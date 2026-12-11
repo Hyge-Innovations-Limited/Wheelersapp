@@ -29,8 +29,8 @@ const run = async (fix, choice = 'here', pickup = PICKUP) => {
   const sent = [];
   const asked = [];
   const ok = await A.runArrivalCheck({
-    pickup,
-    readFix: async () => fix,
+    pickup, now: () => AT + 2500,
+    readFix: async () => (fix ? { fix } : null),
     send: async (geo) => { sent.push(geo); },
     ask: async (d) => { asked.push(d); return choice; },
   });
@@ -69,7 +69,7 @@ test('far: warning first, nothing sent before the choice', async () => {
   const sent = [];
   await A.runArrivalCheck({
     pickup: PICKUP,
-    readFix: async () => fixAt(300),
+    readFix: async () => ({ fix: fixAt(300) }),
     send: async (g) => { sent.push(g); },
     ask: async () => { sentBeforeChoice = sent.length; return 'here'; },
   });
@@ -81,7 +81,7 @@ test("I'm here sends far:true with the exact fields", async () => {
   const r = await run(fixAt(300, { accuracyM: 12 }), 'here');
   assert.equal(r.sent.length, 1);
   const g = r.sent[0];
-  assert.deepEqual(Object.keys(g).sort(), ['accuracyM', 'far', 'fixAt', 'lat', 'lng', 'mocked']);
+  assert.deepEqual(Object.keys(g).sort(), ['accuracyM', 'far', 'fixAgeMs', 'fixAt', 'lat', 'lng', 'mocked']);
   assert.equal(g.far, true);
   assert.equal(g.accuracyM, 12);
   assert.equal(g.fixAt, '2026-12-11T10:00:00.000Z');
@@ -99,11 +99,11 @@ test('Go to pickup sends nothing', async () => {
 test('no fix: sent without location fields, no warning', async () => {
   const r = await run(null);
   assert.equal(r.asked.length, 0);
-  assert.deepEqual(r.sent, [undefined]);
+  assert.deepEqual(r.sent, [{ none: 'error' }]);
   // a fix reader that throws is the same
   const sent = [];
   await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => { throw new Error('x'); }, send: async (g) => sent.push(g), ask: async () => 'go' });
-  assert.deepEqual(sent, [undefined]);
+  assert.deepEqual(sent, [{ none: 'error' }]);
 });
 
 test('no pickup known: sent without location, no warning', async () => {
@@ -114,7 +114,7 @@ test('no pickup known: sent without location, no warning', async () => {
 
 test('a failing send is thrown to the caller', async () => {
   await assert.rejects(
-    A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(10), send: async () => { throw new Error('offline'); }, ask: async () => 'here' }),
+    A.runArrivalCheck({ pickup: PICKUP, readFix: async () => ({ fix: fixAt(10) }), send: async () => { throw new Error('offline'); }, ask: async () => 'here' }),
     /offline/,
   );
 });
@@ -146,26 +146,79 @@ test('distance words', () => {
   assert.equal(A.warningText(300), "You're 300 m from the pickup.");
 });
 
-test('fix reading: fresh wins; slow fresh falls back to a last fix under 15 s; older is nothing', async () => {
+test('fix reading: fresh wins; slow fresh falls back to a last fix under 15 s; older is none', async () => {
   const fresh = fixAt(0);
-  const last = (age) => ({ ...fixAt(0), at: AT - age });
+  const last = (age, acc = 50) => ({ ...fixAt(0), at: AT - age, accuracyM: acc });
   const now = () => AT;
-  assert.equal(await A.readArrivalFix({ getFresh: async () => fresh, getLast: async () => null, now }), fresh);
   const never = () => new Promise(() => {});
+  assert.deepEqual(await A.readArrivalFix({ getFresh: async () => fresh, getLast: async () => null, now }), { fix: fresh });
   const l = last(10_000);
-  assert.equal(await A.readArrivalFix({ getFresh: never, getLast: async () => l, now, waitMs: 20 }), l);
-  assert.equal(await A.readArrivalFix({ getFresh: never, getLast: async () => last(16_000), now, waitMs: 20 }), null);
-  assert.equal(await A.readArrivalFix({ getFresh: async () => { throw new Error('off'); }, getLast: async () => null, now }), null);
+  assert.deepEqual(await A.readArrivalFix({ getFresh: never, getLast: async () => l, now, waitMs: 20 }), { fix: l });
+  assert.deepEqual(await A.readArrivalFix({ getFresh: never, getLast: async () => last(16_000), now, waitMs: 20 }), { none: 'timeout' });
+  assert.deepEqual(await A.readArrivalFix({ getFresh: async () => { throw new Error('off'); }, getLast: async () => null, now }), { none: 'error' });
   assert.equal(A.FRESH_FIX_WAIT_MS, 8000);
+});
+
+test('fix reading: a last fix under 5 s old and within 30 m is taken at once, without waiting for the fresh one', async () => {
+  const now = () => AT;
+  const never = () => new Promise(() => {});
+  const good = { ...fixAt(0), at: AT - 4000, accuracyM: 25 };
+  assert.deepEqual(await A.readArrivalFix({ getFresh: never, getLast: async () => good, now, waitMs: 5000 }), { fix: good });
+  // too old, too loose, or no accuracy: the fresh one is waited for
+  for (const l of [{ ...good, at: AT - 6000 }, { ...good, accuracyM: 31 }, { ...good, accuracyM: null }]) {
+    const fresh = fixAt(7);
+    const slowFresh = () => new Promise((r) => setTimeout(() => r(fresh), 60));
+    assert.deepEqual(await A.readArrivalFix({ getFresh: slowFresh, getLast: async () => l, now, waitMs: 2000 }), { fix: fresh });
+  }
+});
+
+test('fix reading: the reason when there is none (denied, off, timeout, error)', async () => {
+  const now = () => AT;
+  const never = () => new Promise(() => {});
+  const base = { getLast: async () => null, now, waitMs: 20 };
+  assert.deepEqual(await A.readArrivalFix({ ...base, getFresh: never, whyNone: async () => 'denied' }), { none: 'denied' });
+  assert.deepEqual(await A.readArrivalFix({ ...base, getFresh: never, whyNone: async () => 'off' }), { none: 'off' });
+  assert.deepEqual(await A.readArrivalFix({ ...base, getFresh: never, whyNone: async () => null }), { none: 'timeout' });
+  assert.deepEqual(await A.readArrivalFix({ ...base, getFresh: async () => { throw new Error('x'); }, whyNone: async () => null }), { none: 'error' });
+  assert.deepEqual(await A.readArrivalFix({ ...base, getFresh: never, whyNone: async () => { throw new Error('x'); } }), { none: 'timeout' });
+});
+
+test('payload shapes: fix fields flat with fixAgeMs; no fix is geo:{none}; no pickup adds nothing', async () => {
+  const r = await run(fixAt(300, { accuracyM: 12 }), 'here');
+  assert.equal(r.sent[0].fixAgeMs, 2500);
+  assert.deepEqual(A.geoPayload(r.sent[0]), r.sent[0]);
+  assert.deepEqual(A.geoPayload({ none: 'denied' }), { geo: { none: 'denied' } });
+  assert.deepEqual(A.geoPayload(undefined), {});
+  const noPickup = await run(fixAt(5000), 'go', null);
+  assert.deepEqual(noPickup.sent, [undefined]);
+});
+
+test('the ride is checked right before sending: a changed ride sends nothing', async () => {
+  for (const [fix, choice] of [[fixAt(10), 'here'], [fixAt(300), 'here'], [null, 'here']]) {
+    const sent = [];
+    const ok = await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => (fix ? { fix } : null), send: async (g) => sent.push(g), ask: async () => choice, stillCurrent: () => false });
+    assert.equal(ok, false);
+    assert.equal(sent.length, 0);
+  }
+  // and no pickup too
+  const sent = [];
+  assert.equal(await A.runArrivalCheck({ pickup: null, readFix: async () => null, send: async (g) => sent.push(g), ask: async () => 'here', stillCurrent: () => false }), false);
+  assert.equal(sent.length, 0);
+  // the ride changes while the warning is open
+  let live = true;
+  const sent2 = [];
+  const ok = await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => ({ fix: fixAt(300) }), send: async (g) => sent2.push(g), ask: async () => { live = false; return 'here'; }, stillCurrent: () => live });
+  assert.equal(ok, false);
+  assert.equal(sent2.length, 0);
 });
 
 test('wiring: both messages carry the fields; every send point asks first; face gate untouched', () => {
   const s = src('lib/driver-session.tsx');
-  assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId, \.\.\.\(geo \?\? \{\}\) \}\)/);
-  assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId: seat\.rideId, \.\.\.\(options\?\.geo \?\? \{\}\) \}\)/);
-  assert.equal((s.match(/\.\.\.\(options\?\.geo \?\? \{\}\)/g) ?? []).length, 3); // start, group start, group arrive
+  assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId, \.\.\.geoPayload\(geo\) \}\)/);
+  assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId: seat\.rideId, \.\.\.geoPayload\(options\?\.geo\) \}\)/);
+  assert.equal((s.match(/\.\.\.geoPayload\(options\?\.geo\)/g) ?? []).length, 3); // start, group start, group arrive
   const nav = src('app/driver/navigation.tsx');
-  assert.match(nav, /arrival\.check\(ride\.pickup, \(geo\) => arriveAtPickup\(ride\.rideId, geo\)\)/);
+  assert.match(nav, /arrival\.check\(ride\.pickup, \(geo\) => arriveAtPickup\(ride\.rideId, geo\), \{\s*stillCurrent:/);
   assert.ok(nav.indexOf("faceDue") < nav.indexOf('arrival.check'));
   assert.match(nav, /if \(faceDue\) \{\s*router\.push\('\/driver\/face-check' as Href\);\s*return;\s*\}/);
   const arr = src('app/driver/arrived.tsx');
@@ -174,28 +227,42 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.ok(arr.includes('await startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current });'));
   assert.match(arr, /loading=\{arrival\.checking \|\| starting \|\| startingAnyway\}/);
   assert.match(nav, /loading=\{arrival\.checking\}/);
-  assert.equal((arr.match(/await arrival\.closed\(\)/g) ?? []).length, 1);
-  assert.equal((src('app/driver/group-trip.tsx').match(/await arrival\.closed\(\)/g) ?? []).length, 1);
+  assert.doesNotMatch(arr + src('app/driver/group-trip.tsx') + src('lib/use-arrival-guard.tsx'), /arrival\.closed|waitForWarningClosed|codeSheetKey|codeKey/);
   const g2 = src('app/driver/group-trip.tsx');
-  assert.ok(g2.includes('{ geo: startGeoRef.current })'));
-  assert.ok(g2.includes('() => { startGeoRef.current = undefined; },'));
-  assert.doesNotMatch(g2, /startGeoRef\.current = undefined;\n\s*const sent/);
+  assert.ok(g2.includes('geo: startGeoRef.current[seat.rideId]'));
+  assert.ok(g2.includes('onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }'));
+  assert.ok(g2.includes('stillCurrent: seatStillOpen(seat.rideId)'));
+  assert.ok(g2.includes('stillCurrent: seatStillOpen(next.seat.rideId)'));
+  assert.doesNotMatch(g2, /startGeoRef\.current = /);
   assert.match(g2, /seatPickup\(group, seat\.rideId\),\s*async \(geo\) => \{/);
-  assert.ok(g2.includes('groupSeat(\'start\', codeFor.rideId, code || undefined, { geo: startGeoRef.current })'));
-  assert.equal((g2.match(/loadingTitle="Checking…"/g) ?? []).length, 2);
+  assert.ok(g2.includes('groupSeat(\'start\', codeFor.rideId, code || undefined, { geo: startGeoRef.current[codeFor.rideId] })'));
+  assert.equal((g2.match(/loadingTitle=\{checking \? 'Checking…' : undefined\}/g) ?? []).length, 2);
+  assert.match(g2, /checking=\{arrival\.checking\}/);
   assert.ok(src('app/driver/navigation.tsx').includes('loadingTitle="Checking…"'));
   assert.ok(arr.includes("loadingTitle={startingAnyway ? undefined : 'Checking…'}"));
   assert.ok(src('components/app-button.tsx').includes("loading ? (loadingTitle ?? 'Submitting…') : title"));
-  assert.match(arr, /key=\{codeSheetKey\}/);
-  assert.match(g2, /key=\{codeKey\}/);
+  assert.match(arr, /if \(startingRef\.current\) return;\s*\n[^\n]*\n\s*startingRef\.current = true;/);
+  assert.ok(nav.includes('live.currentRide?.rideId === ride.rideId && (live.status === \'navigating\' || live.status === \'arrived\')'));
+  assert.ok(arr.includes('live.currentRide?.rideId === ride.rideId && (live.status === \'navigating\' || live.status === \'arrived\')'));
+  assert.match(arr, /onBegin: \(\) => \{ startGeoRef\.current = undefined; \}/);
+  assert.match(arr, /stillCurrent:/);
   const w = src('components/ArrivalWarning.tsx');
-  assert.match(arr, /\(\) => \{ startGeoRef\.current = undefined; \}/);
   assert.doesNotMatch(arr, /startGeoRef\.current = undefined;\n\s*const sent/);
   assert.match(w, /accessibilityViewIsModal/);
   assert.match(w, /accessibilityRole="header"/);
   assert.match(w, /accessible=\{false\} importantForAccessibility="no"/);
-  assert.match(w, /onDismiss=\{onDismiss\}/);
-  assert.match(src('lib/use-arrival-guard.tsx'), /waitForWarningClosed\(\{\s*warned,\s*platform: Platform\.OS/);
+  assert.doesNotMatch(w, /<Modal/);
+  assert.match(w, /accessibilityLiveRegion="assertive"/);
+  assert.match(w, /no-hide-descendants/);
+  const guard = src('lib/use-arrival-guard.tsx');
+  assert.match(guard, /if \(!focused\) answerRef\.current\?\.\('go'\)/);
+  assert.match(guard, /useEffect\(\(\) => \(\) => answerRef\.current\?\.\('go'\), \[\]\)/);
+  const sess = src('lib/driver-session.tsx');
+  assert.ok(sess.includes("prev.currentRide?.rideId === rideId ? { ...prev, status: 'arrived' } : prev"));
+  assert.equal((sess.match(/geoPayload\(/g) ?? []).length, 4);
+  const loc = src('lib/location.tsx');
+  assert.match(loc, /mayShowUserSettingsDialog: false/);
+  assert.match(loc, /Number\.isFinite\(p\.timestamp\)/);
   const grp = src('app/driver/group-trip.tsx');
   assert.equal((grp.match(/seatPickup\(group/g) ?? []).length, 2);
 });
@@ -204,10 +271,10 @@ test('fake GPS words: mocked at 0 m says so; far says the distance', async () =>
   assert.equal(A.warningText(0, true), 'Your GPS looks fake. Turn it off.');
   assert.equal(A.warningText(300, false), "You're 300 m from the pickup.");
   const asked = [];
-  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(0, { mocked: true }), send: async () => {}, ask: async (d, m) => { asked.push([Math.round(d), m]); return 'go'; } });
+  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => ({ fix: fixAt(0, { mocked: true }) }), send: async () => {}, ask: async (d, m) => { asked.push([Math.round(d), m]); return 'go'; } });
   assert.deepEqual(asked, [[0, true]]);
   const far = [];
-  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(300), send: async () => {}, ask: async (d, m) => { far.push(m); return 'go'; } });
+  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => ({ fix: fixAt(300) }), send: async () => {}, ask: async (d, m) => { far.push(m); return 'go'; } });
   assert.deepEqual(far, [false]);
 });
 
@@ -246,58 +313,10 @@ test('one check at a time: a second tap returns false and never calls onBegin', 
   assert.equal(begins, 2);
 });
 
-test('close wait: platform timings', () => {
-  assert.equal(A.closeWaitMs('ios'), 1500);
-  assert.equal(A.closeWaitMs('android'), 400);
-  assert.ok(A.closeWaitMs('ios') >= 1500);
-});
-
-const closer = (over = {}) => {
-  const h = { dismiss: null, hidden: null };
-  const p = A.waitForWarningClosed({
-    warned: true, platform: 'android', waitMs: 30,
-    onDismiss: (d) => { h.dismiss = d; },
-    whenHidden: (start) => { h.hidden = start; },
-    ...over,
-  });
-  return { h, p };
-};
-const settles = async (p, ms) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))]);
-
-test('close wait: no warning shown resolves at once', async () => {
-  let registered = false;
-  await A.waitForWarningClosed({ warned: false, platform: 'ios', onDismiss: () => { registered = true; }, whenHidden: () => { registered = true; } });
-  assert.equal(registered, false);
-});
-
-test('close wait: resolves on dismiss, even before the timer would start', async () => {
-  const { h, p } = closer({ waitMs: 5000 });
-  assert.equal(await settles(p, 20), false);
-  h.dismiss();
-  assert.equal(await settles(p, 50), true);
-});
-
-test('close wait: the timer counts only from when the warning is hidden', async () => {
-  const { h, p } = closer({ waitMs: 40 });
-  assert.equal(await settles(p, 120), false); // never hidden, never dismissed: still waiting
-  h.hidden();
-  assert.equal(await settles(p, 15), false);
-  assert.equal(await settles(p, 200), true);
-});
-
-test('close wait: iOS waits the long safety, Android the short one', async () => {
-  const ios = closer({ platform: 'ios', waitMs: undefined });
-  ios.h.hidden();
-  assert.equal(await settles(ios.p, 600), false); // android timing (400) would be done
-  const and = closer({ platform: 'android', waitMs: undefined });
-  and.h.hidden();
-  assert.equal(await settles(and.p, 800), true);
-});
-
 test('non-finite fix coordinates are no fix', async () => {
   for (const bad of [{ lat: NaN, lng: 3.3 }, { lat: 6.6, lng: Infinity }]) {
     const r = await run({ ...fixAt(5000), ...bad }, 'go');
-    assert.deepEqual(r.sent, [undefined]);
+    assert.deepEqual(r.sent, [{ none: 'error' }]);
     assert.equal(r.asked.length, 0);
   }
 });

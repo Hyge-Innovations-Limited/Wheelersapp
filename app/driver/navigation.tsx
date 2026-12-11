@@ -22,6 +22,7 @@ import { useDriverSession } from '@/lib/driver-session';
 import { faceScanDue } from '@/lib/driver-face-check';
 import { estimateEtaMinutes, haversineKm } from '@/lib/geo';
 import { useAppLocation } from '@/lib/location';
+import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
 import { useCourseBearing, useLiveRoute } from '@/lib/use-live-route';
 import { useResponsive } from '@/lib/responsive';
@@ -39,6 +40,9 @@ export default function DriverNavigationScreen() {
   const { session, arriveAtPickup, cancelTrip, sendGps, chatMessages, sendChatMessage } = useDriverSession();
   const { currentLocation } = useAppLocation();
   const arrival = useArrivalGuard();
+  // The session as it is now (the tap's closure is older): checked right before sending.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const responsive = useResponsive();
   const ride = session.currentRide;
   useGroupRideScreen(ride);
@@ -173,15 +177,20 @@ export default function DriverNavigationScreen() {
       return;
     }
     try {
-      await arrival.check(ride.pickup, (geo) => arriveAtPickup(ride.rideId, geo));
+      await arrival.check(ride.pickup, (geo) => arriveAtPickup(ride.rideId, geo), {
+        stillCurrent: () => {
+          const live = sessionRef.current;
+          return live.currentRide?.rideId === ride.rideId && (live.status === 'navigating' || live.status === 'arrived');
+        },
+      });
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not confirm arrival. Please try again.'));
     }
   };
 
   return (
+    <ArrivalLayer warningUp={arrival.warningUp} warning={arrival.warning}>
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
-      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.mapBase} />
       <View style={styles.mapWrap}>
         {/* Map takes a share of the screen rather than a fixed 280pt, so the
@@ -318,6 +327,7 @@ export default function DriverNavigationScreen() {
         </Pressable>
       </View>
     </AppScreen>
+    </ArrivalLayer>
   );
 }
 

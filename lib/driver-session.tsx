@@ -24,7 +24,7 @@ import {
 } from '@/lib/api';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { parseWaiting } from '@/lib/waiting';
-import type { ArrivalGeo } from '@/lib/arrival-check';
+import { geoPayload, type ArrivalGeo } from '@/lib/arrival-check';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
@@ -948,8 +948,9 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
 
   const arriveAtPickup = useCallback(
     async (rideId: string, geo?: ArrivalGeo) => {
-      await sendEnvelope('ride:arrived', { rideId, ...(geo ?? {}) });
-      setSession((prev) => ({ ...prev, status: 'arrived' }));
+      await sendEnvelope('ride:arrived', { rideId, ...geoPayload(geo) });
+      // Only this ride: a trip that ended while the check ran must not be marked arrived.
+      setSession((prev) => (prev.currentRide?.rideId === rideId ? { ...prev, status: 'arrived' } : prev));
     },
     [sendEnvelope],
   );
@@ -965,7 +966,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         // This app can ask the driver about waiting the rider's wallet could not cover (and "Yes, start").
         canConfirmWaiting: true,
         ...(options?.startAnyway ? { startAnyway: true } : {}),
-        ...(options?.geo ?? {}),
+        ...geoPayload(options?.geo),
       });
     },
     [sendEnvelope],
@@ -1284,7 +1285,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       const seat = group ? seatOf(group, seatRideId) : undefined;
       if (!seat) throw new Error('This rider is not on your trip.');
       if (action === 'arrive') {
-        await sendEnvelope('ride:arrived', { rideId: seat.rideId, ...(options?.geo ?? {}) });
+        await sendEnvelope('ride:arrived', { rideId: seat.rideId, ...geoPayload(options?.geo) });
       } else if (action === 'start') {
         await sendEnvelope('ride:start', {
           rideId: seat.rideId,
@@ -1294,7 +1295,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
           ...(tripCode ? { tripCode } : {}),
           canConfirmWaiting: true,
           ...(options?.startAnyway ? { startAnyway: true } : {}),
-          ...(options?.geo ?? {}),
+          ...geoPayload(options?.geo),
         });
       } else if (action === 'drop') {
         await sendEnvelope('ride:end', { rideId: seat.rideId, riderId: seat.riderId, fareNgn: seat.seatPriceNgn, endedBy: 'both_confirmed' });
