@@ -218,7 +218,7 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId: seat\.rideId, \.\.\.geoPayload\(options\?\.geo\) \}\)/);
   assert.equal((s.match(/\.\.\.geoPayload\(options\?\.geo\)/g) ?? []).length, 3); // start, group start, group arrive
   const nav = src('app/driver/navigation.tsx');
-  assert.match(nav, /arrival\.check\(ride\.pickup, \(geo\) => arriveAtPickup\(ride\.rideId, geo\), \{\s*stillCurrent:/);
+  assert.match(nav, /arrival\.check\(ride\.pickup, \(geo\) => arriveAtPickup\(ride\.rideId, geo\), \{\s*key: `arrive:\$\{ride\.rideId\}`,\s*stillCurrent:/);
   assert.ok(nav.indexOf("faceDue") < nav.indexOf('arrival.check'));
   assert.match(nav, /if \(faceDue\) \{\s*router\.push\('\/driver\/face-check' as Href\);\s*return;\s*\}/);
   const arr = src('app/driver/arrived.tsx');
@@ -254,7 +254,6 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.doesNotMatch(w, /<Modal/);
   assert.ok(w.includes('paddingBottom: theme.spacing.xl + insets.bottom'));
   assert.match(w, /BackHandler\.addEventListener\('hardwareBackPress', \(\) => \{\s*if \(!locked\) onGo\(\);\s*return true;/);
-  assert.ok(w.includes('AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked))'));  // iOS only now
   assert.ok(w.includes("loading={answered === 'here'} loadingTitle=\"Sending…\""));
   assert.ok(w.includes('<AppButton title="Go to pickup" onPress={onGo} disabled={locked} />'));
   assert.ok(w.includes('title="I\'m here"') || w.includes("title=\"I'm here\""));
@@ -354,16 +353,47 @@ test('sendWithin: value passes, slow throws a developer-shaped error, failure pa
 });
 test('wiring: guard wraps send, stable handlers, a11y focus, no live region, button state, location uses within', () => {
   const g = src('lib/use-arrival-guard.tsx');
-  assert.match(g, /send: \(geo\) => sendWithin\(send\(geo\)\)/);
+  assert.match(g, /send: \(geo\) => sendWithin\(sendOnce/);
   assert.match(g, /const onGo = useCallback/);
   assert.match(g, /const onHere = useCallback/);
   const w = src('components/ArrivalWarning.tsx');
-  assert.match(w, /setAccessibilityFocus\(node\)/);
+  assert.match(w, /sendAccessibilityEvent\(headerRef\.current, 'focus'\)/);
   assert.match(w, /clearTimeout\(timer\)/);
   assert.doesNotMatch(w, /accessibilityLiveRegion/);
-  assert.match(w, /Platform\.OS === 'ios'\) AccessibilityInfo\.announceForAccessibility/);
+  assert.doesNotMatch(w, /announceForAccessibility|Platform/);
   assert.match(src('components/app-button.tsx'), /accessibilityState=\{\{ disabled: !!isDisabled, busy: !!loading \}\}/);
   const l = src('lib/location.tsx');
   assert.match(l, /within\(Location\.getLastKnownPositionAsync\(\{ maxAge \}\), null, 3_000\)/);
   assert.doesNotMatch(l, /setTimeout\(\(\) => resolve\((null|fallback)\)/);
+});
+
+test('sendOnce: pending send reused, done not repeated, other key/failed sends fresh', async () => {
+  const ref = { current: null };
+  let calls = 0;
+  let release;
+  const slow = () => { calls++; return new Promise((r) => { release = r; }); };
+  const a = A.sendOnce(ref, 'arrive:r1', slow);
+  const b = A.sendOnce(ref, 'arrive:r1', slow); // retap while pending
+  assert.equal(calls, 1);
+  release(); await Promise.all([a, b]);
+  await A.sendOnce(ref, 'arrive:r1', slow); // already succeeded
+  assert.equal(calls, 1);
+  const fast = () => { calls++; return Promise.resolve(); };
+  await A.sendOnce(ref, 'arrive:r2', fast); // other ride
+  await A.sendOnce(ref, 'start:r2', fast); // other action
+  assert.equal(calls, 3);
+  const bad = () => { calls++; return Promise.reject(new Error('x')); };
+  await assert.rejects(A.sendOnce(ref, 'arrive:r3', bad));
+  await A.sendOnce(ref, 'arrive:r3', fast); // retry after failure sends fresh
+  assert.equal(calls, 5);
+  await A.sendOnce(ref, undefined, fast); await A.sendOnce(ref, undefined, fast); // no key: always sends
+  assert.equal(calls, 7);
+});
+test('sendOnce wiring: guard uses it, screens pass a key per action, ride and seat', () => {
+  assert.match(src('lib/use-arrival-guard.tsx'), /sendWithin\(sendOnce\(sentRef, options\?\.key, \(\) => send\(geo\)\)\)/);
+  assert.match(src('app/driver/navigation.tsx'), /key: `arrive:\$\{ride\.rideId\}`/);
+  assert.match(src('app/driver/arrived.tsx'), /key: `start:\$\{ride\.rideId\}`/);
+  const gt = src('app/driver/group-trip.tsx');
+  assert.match(gt, /key: `start:\$\{seat\.rideId\}`/);
+  assert.match(gt, /key: `arrive:\$\{next\.seat\.rideId\}`/);
 });

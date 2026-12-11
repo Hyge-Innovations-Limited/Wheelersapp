@@ -2,7 +2,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { createElement, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { ArrivalWarning } from '@/components/ArrivalWarning';
-import { guardedCheck, runArrivalCheck, sendWithin, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
+import { guardedCheck, runArrivalCheck, sendOnce, sendWithin, type SentRecord, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
 import { readDriverArrivalFix } from '@/lib/location';
 
 type Point = { lat: number; lng: number };
@@ -12,6 +12,11 @@ export type ArrivalCheckOptions = {
   onBegin?: () => void;
   /** Still the same ride and status when it is time to send? Otherwise nothing is sent. */
   stillCurrent?: () => boolean;
+  /**
+   * What is being sent: action + ride (+ seat), e.g. `arrive:<rideId>`. A second check with the same key reuses a
+   * send still pending (after the 15 s limit) or already done, so a late success plus a retap never sends twice.
+   */
+  key?: string;
 };
 
 /**
@@ -33,6 +38,7 @@ export function useArrivalGuard(): {
   const [answered, setAnswered] = useState<ArrivalChoice | null>(null);
   const [checking, setChecking] = useState(false);
   const busyRef = useRef(false);
+  const sentRef = useRef<SentRecord | null>(null);
   const answerRef = useRef<((choice: ArrivalChoice) => void) | null>(null);
 
   const check = useCallback(
@@ -44,7 +50,7 @@ export function useArrivalGuard(): {
             pickup,
             readFix: readDriverArrivalFix,
             // Gives up after 15 s (throws), so the card can never stay on "Sending…".
-            send: (geo) => sendWithin(send(geo)),
+            send: (geo) => sendWithin(sendOnce(sentRef, options?.key, () => send(geo))),
             stillCurrent: options?.stillCurrent,
             ask: (metres, mocked) =>
               new Promise<ArrivalChoice>((resolve) => {

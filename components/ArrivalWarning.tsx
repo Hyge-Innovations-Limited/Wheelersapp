@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
 import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, BackHandler, findNodeHandle, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -36,15 +36,13 @@ export function ArrivalWarning({ distanceM, mocked = false, answered, onGo, onHe
     });
     return () => sub.remove();
   }, [shown, locked, onGo]);
-  // Screen readers: move focus to the header when the card shows (about 300 ms later, once it is drawn). iPhone
-  // VoiceOver is also told the words; on Android the focus move reads the header, so announcing too would read it twice.
+  // Screen readers: move focus to the header when the card shows (about 300 ms later, once it is drawn). The focus
+  // move reads the words on both platforms, so nothing is announced as well (that read them twice).
   const headerRef = useRef<View>(null);
   useEffect(() => {
     if (!shown) return;
-    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked));
     const timer = setTimeout(() => {
-      const node = headerRef.current ? findNodeHandle(headerRef.current) : null;
-      if (node) AccessibilityInfo.setAccessibilityFocus(node);
+      if (headerRef.current) AccessibilityInfo.sendAccessibilityEvent(headerRef.current, 'focus');
     }, 300);
     return () => clearTimeout(timer);
   }, [shown, distanceM, mocked]);

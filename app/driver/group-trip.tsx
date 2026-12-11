@@ -194,7 +194,7 @@ export default function DriverGroupTripScreen() {
             if (seat.tripCodeRequired) return;
             await groupSeat('start', seat.rideId, undefined, { geo });
           },
-          { onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }, stillCurrent: seatStillOpen(seat.rideId) },
+          { key: `start:${seat.rideId}`, onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }, stillCurrent: seatStillOpen(seat.rideId) },
         );
         if (sent && seat.tripCodeRequired) setCodeFor(seat);
       } catch (err) {
@@ -246,7 +246,7 @@ export default function DriverGroupTripScreen() {
           chatMessages={chatMessages}
           sendChatMessage={sendChatMessage}
           onNavigate={() => navigateTo(next.stop)}
-          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo }), { stillCurrent: seatStillOpen(next.seat.rideId) }).then(() => undefined), 'Could not mark arrived. Try again.')}
+          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo }), { key: `arrive:${next.seat.rideId}`, stillCurrent: seatStillOpen(next.seat.rideId) }).then(() => undefined), 'Could not mark arrived. Try again.')}
           onStart={() => start(next.seat)}
           onDrop={() => drop(next.stop, next.seat)}
           onSkip={() => skip(next.seat)}

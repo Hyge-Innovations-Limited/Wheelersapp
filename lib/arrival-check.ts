@@ -230,9 +230,9 @@ export const ARRIVAL_SEND_LIMIT_MS = 15_000;
 
 /**
  * `work`, or a throw when it takes longer than `ms` (only the arrival card's send uses this; the socket itself is
- * untouched). The wording is developer-shaped on purpose, so the screens show their own message. A late success
- * after the throw is harmless: the app sets its local state when the send returns, and the server accepts the
- * same arrived/start again.
+ * untouched). The wording is developer-shaped on purpose, so the screens show their own message. After the throw
+ * the send may still succeed. The server keeps status, times and fees safe if it gets arrived/start twice, but a
+ * repeat can send riders a duplicate notice, so the phone reuses the pending send (see `sendOnce`).
  */
 export function sendWithin<T>(work: Promise<T>, ms: number = ARRIVAL_SEND_LIMIT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -240,4 +240,34 @@ export function sendWithin<T>(work: Promise<T>, ms: number = ARRIVAL_SEND_LIMIT_
     timer = setTimeout(() => reject(new Error('Arrival send gave up: websocket did not answer')), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** The last arrival send of one hook: which action on which ride/seat, its promise, and whether it succeeded. */
+export type SentRecord = { key: string; promise: Promise<void>; ok: boolean };
+
+/**
+ * Sends once per `key` (action + ride + seat). A send that is still pending is waited for, and one that already
+ * succeeded is not sent again; a failed one is forgotten so a retry sends fresh. A different key sends fresh and
+ * replaces the record. No key: always sends. The caller adds the time limit.
+ */
+export function sendOnce(
+  ref: { current: SentRecord | null },
+  key: string | undefined,
+  send: () => Promise<void>,
+): Promise<void> {
+  if (!key) return send();
+  const last = ref.current;
+  if (last && last.key === key) return last.ok ? Promise.resolve() : last.promise;
+  const promise = send();
+  const record: SentRecord = { key, promise, ok: false };
+  ref.current = record;
+  promise.then(
+    () => {
+      record.ok = true;
+    },
+    () => {
+      if (ref.current === record) ref.current = null;
+    },
+  );
+  return promise;
 }

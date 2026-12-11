@@ -178,6 +178,7 @@ export default function DriverNavigationScreen() {
     }
     try {
       await arrival.check(ride.pickup, (geo) => arriveAtPickup(ride.rideId, geo), {
+        key: `arrive:${ride.rideId}`,
         stillCurrent: () => {
           const live = sessionRef.current;
           return live.currentRide?.rideId === ride.rideId && (live.status === 'navigating' || live.status === 'arrived');

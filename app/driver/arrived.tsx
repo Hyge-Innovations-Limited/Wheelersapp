@@ -121,6 +121,7 @@ export default function DriverArrivedScreen() {
           await startTrip(ride.rideId, undefined, { geo });
         },
         {
+          key: `start:${ride.rideId}`,
           onBegin: () => { startGeoRef.current = undefined; },
           stillCurrent: () => {
             const live = sessionRef.current;
