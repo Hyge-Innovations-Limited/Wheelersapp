@@ -152,3 +152,15 @@ test('a full 140-character rider app text shows whole', () => {
   assert.equal(Array.from(words).length, 140);
   assert.deepEqual(driverCancelNotice({ reason: words, cancelledBy: 'rider' }), said(words));
 });
+
+// Emoji Nigerian riders use, including recent ones (Unicode 13 to 15) that an old Unicode table may not know.
+export const COMMON_EMOJI = ['🙏🏾', '😂', '🤣', '😭', '🙄', '🤦🏾‍♂️', '🇳🇬', '❤️', '👍🏽', '🥲', '🫠', '🫡', '🥹', '🫶🏾'];
+
+test('common emoji riders use all survive, alone and inside a sentence', () => {
+  for (const e of COMMON_EMOJI) {
+    assert.deepEqual(driverCancelNotice({ reason: e, cancelledBy: 'rider' }), said(e), e);
+    assert.deepEqual(driverCancelNotice({ reason: `Abeg ${e} I no need am`, cancelledBy: 'rider' }), said(`Abeg ${e} I no need am`), e);
+  }
+  const all = COMMON_EMOJI.join(' ');
+  assert.deepEqual(driverCancelNotice({ reason: all, cancelledBy: 'rider' }), said(all));
+});
