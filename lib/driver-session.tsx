@@ -28,7 +28,7 @@ import { geoPayload, type ArrivalGeo } from '@/lib/arrival-check';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
-import { driverCancelNotice } from '@/lib/cancel-copy';
+import { cancelAlertFor } from '@/lib/cancel-copy';
 import type { FaceScanAnswer } from '@/lib/driver-face-check';
 import { riderCancelledNotice, showDriverNotice } from '@/lib/driver-notice';
 import { pauseStandbyUpdates, resumeStandbyIfEnabled } from '@/lib/standby-location';
@@ -502,6 +502,9 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       if (cancelledNotice) showDriverNotice(cancelledNotice);
 
       // Everything else is a session transition — see driver-session-reducer.
+      // sessionRef can lag one render: with no trip in the ref the alert shows; if an old trip (even a completed one) is still in
+      // the ref, this one cancel is silent.
+      const sessionBeforeMessage = sessionRef.current;
       setSession((prev) => reduceDriverSession(prev, type, payload) ?? prev);
 
       // The face scan did not pass (or could not run): the ride went to another driver, in the server's words.
@@ -512,8 +515,8 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       }
 
       if (type === 'ride:cancelled') {
-        // In words, never a code — and nothing at all when the driver cancelled it themselves.
-        const notice = driverCancelNotice({ reason: getString(payload.reason), cancelledBy: getString(payload.cancelledBy) });
+        // In words, never a code — nothing when the driver cancelled it themselves, nothing for a ride that is not this trip.
+        const notice = cancelAlertFor(sessionBeforeMessage, { rideId: getString(payload.rideId), reason: getString(payload.reason), cancelledBy: getString(payload.cancelledBy) });
         if (notice) {
           setError(notice.body);
           Alert.alert(notice.title, notice.body);

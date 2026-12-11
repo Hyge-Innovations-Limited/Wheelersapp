@@ -34,3 +34,20 @@ export function driverCancelNotice(payload: { reason?: string; cancelledBy?: str
     body: said ? `The rider cancelled this trip. ${said}` : 'The rider cancelled this trip. You can keep taking other requests.',
   };
 }
+
+/**
+ * The alert for one ride:cancelled message, read against the session as it was BEFORE the message. While a trip is on screen,
+ * only a cancel of that trip (or one with no rideId) or of a seat in its group gets the alert, so rider-written words never sit
+ * over a live trip. With no trip on screen the alert shows as before.
+ */
+export function cancelAlertFor(
+  before: { currentRide?: { rideId: string; group?: { seats: { rideId: string }[] } | null } | null },
+  payload: { rideId?: string; reason?: string; cancelledBy?: string },
+): { title: string; body: string } | null {
+  const rideId = payload.rideId;
+  const ride = before.currentRide;
+  // Quiet only over a live trip, for a ride that is neither it nor one of its seats. With no trip on screen (e.g. a paid bid
+  // card whose booking fell through) the alert shows as it always did.
+  const otherRideOverTrip = !!ride && !!rideId && ride.rideId !== rideId && !ride.group?.seats.some((s) => s.rideId === rideId);
+  return otherRideOverTrip ? null : driverCancelNotice(payload);
+}
