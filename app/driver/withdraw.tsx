@@ -619,7 +619,7 @@ export default function DriverWithdrawScreen() {
             <View style={[styles.searchWrap, isDark && { backgroundColor: theme.colors.darkSurface, borderColor: theme.colors.darkBorder }]}>
               <SearchIcon />
               <TextInput
-                style={styles.searchInput}
+                style={[styles.searchInput, isDark && { color: theme.colors.offWhite }]}
                 value={bankSearchQuery}
                 onChangeText={setBankSearchQuery}
                 placeholder="Search banks..."
@@ -667,22 +667,38 @@ export default function DriverWithdrawScreen() {
                     </View>
                   ) : null
                 }
-                renderItem={({ item: { bank: item } }) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={item.name}
-                    onPress={() => handleSelectBank(item)}
-                    style={({ pressed }) => [
-                      styles.bankItem,
-                      pressed && { backgroundColor: theme.colors.orangeLight },
-                      selectedBank && getBankId(selectedBank) === getBankId(item) && styles.bankItemSelected,
-                    ]}
-                  >
-                    <BankMark code={item.code} name={item.name} size={36} />
-                    <AppText variant="body" style={styles.bankName} numberOfLines={2}>{item.name}</AppText>
-                    {selectedBank && getBankId(selectedBank) === getBankId(item) && <CheckIcon />}
-                  </Pressable>
-                )}
+                renderItem={({ item: { bank: item } }) => {
+                  const isSelected = !!selectedBank && getBankId(selectedBank) === getBankId(item);
+                  return (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={item.name}
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => handleSelectBank(item)}
+                      style={({ pressed }) => [
+                        styles.bankItem,
+                        pressed && { backgroundColor: theme.colors.orangeLight },
+                        isSelected && styles.bankItemSelected,
+                      ]}
+                    >
+                      {({ pressed }) => (
+                        <>
+                          <BankMark code={item.code} name={item.name} size={36} />
+                          {/* On the pale orange (picked or pressed) the name stays dark, dark mode or not. */}
+                          <AppText
+                            variant="body"
+                            style={styles.bankName}
+                            numberOfLines={2}
+                            color={isSelected || pressed ? theme.colors.black : undefined}
+                          >
+                            {item.name}
+                          </AppText>
+                          {isSelected && <CheckIcon />}
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                }}
               />
             )}
           </View>
