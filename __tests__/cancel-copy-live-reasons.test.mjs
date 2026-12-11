@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +17,15 @@ const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const GW = join(projectRoot, '..', 'Wheelers-Backend', 'apps', 'api-gateway');
 const HAVE_BACKEND = existsSync(GW);
 const NO_BACKEND = `the Wheelers-Backend repo is not next to this one (${GW}); backend-reading checks skipped`;
-const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-cancel-live-')), 'bundle.cjs');
-execFileSync('npx', ['esbuild', join(projectRoot, 'lib/cancel-copy.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
-const { driverCancelNotice, cancelAlertFor } = createRequire(import.meta.url)(outFile);
+const bundleDir = mkdtempSync(join(tmpdir(), 'wheelers-cancel-live-'));
+let driverCancelNotice, cancelAlertFor;
+try {
+  const outFile = join(bundleDir, 'bundle.cjs');
+  execFileSync('npx', ['esbuild', join(projectRoot, 'lib/cancel-copy.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
+  ({ driverCancelNotice, cancelAlertFor } = createRequire(import.meta.url)(outFile));
+} finally {
+  rmSync(bundleDir, { recursive: true, force: true });
+}
 
 const read = (p) => readFileSync(p, 'utf8');
 /** The quoted strings inside the first `[ ... ]` or `{ ... }` after `marker`. */

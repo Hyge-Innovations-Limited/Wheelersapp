@@ -8,15 +8,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-cancel-copy-')), 'bundle.cjs');
-execFileSync('npx', ['esbuild', join(projectRoot, 'lib/cancel-copy.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
-const { driverCancelNotice, cancelAlertFor } = createRequire(import.meta.url)(outFile);
+const bundleDir = mkdtempSync(join(tmpdir(), 'wheelers-cancel-copy-'));
+let driverCancelNotice, cancelAlertFor;
+try {
+  const outFile = join(bundleDir, 'bundle.cjs');
+  execFileSync('npx', ['esbuild', join(projectRoot, 'lib/cancel-copy.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
+  ({ driverCancelNotice, cancelAlertFor } = createRequire(import.meta.url)(outFile));
+} finally {
+  rmSync(bundleDir, { recursive: true, force: true });
+}
 
 test('the driver cancelled it themselves: no alert', () => {
   assert.equal(driverCancelNotice({ reason: 'driver_cancelled', cancelledBy: 'driver' }), null);
