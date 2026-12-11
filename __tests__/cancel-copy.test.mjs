@@ -189,3 +189,17 @@ test('a lone mark never leaves a blank; one character longer than the cap shows 
   assert.equal(driverCancelNotice({ reason: 'z'.repeat(139) + keycap, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1], 'z'.repeat(139) + '…');
   assert.equal(driverCancelNotice({ reason: 'z'.repeat(138) + keycap, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1], 'z'.repeat(138) + '…');
 });
+
+test('unassigned and default-ignorable code points cannot reset the mark count or make an invisible quote', () => {
+  const quiet = 'The rider cancelled this trip. You can keep taking other requests.';
+  const body = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body;
+  const said = (reason) => body(reason).match(/“(.*)”/)[1];
+  const marks = (text) => Array.from(text).filter((c) => /\p{M}/u.test(c)).length;
+  for (const gap of ['⁥', '￰', '\u{E0080}']) {
+    const out = said('Z' + ['̶', '҉', '̍', gap].join('').repeat(40));
+    assert.equal(marks(out), 3, `gap ${gap.codePointAt(0).toString(16)}`);
+    assert.equal(out.length, 4);
+  }
+  for (const reason of ['⁥', '￰￰', '\u{E0080}']) assert.equal(body(reason), quiet);
+  assert.equal(said('mo ẹ̀ \u{1F468}‍\u{1F469}‍\u{1F467} \u{1F1F3}\u{1F1EC} \u{1F44D}\u{1F3FD} 1️⃣ مرحبا'), 'mo ẹ̀ \u{1F468}‍\u{1F469}‍\u{1F467} \u{1F1F3}\u{1F1EC} \u{1F44D}\u{1F3FD} 1️⃣ مرحبا');
+});
