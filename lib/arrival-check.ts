@@ -58,7 +58,7 @@ export function formatDistance(metres: number): string {
 }
 
 export function warningText(distanceM: number, mocked = false): string {
-  if (mocked) return 'Your GPS looks fake.';
+  if (mocked) return 'Your GPS looks fake. Turn it off.';
   return `You're ${formatDistance(distanceM)} from the pickup.`;
 }
 
@@ -105,6 +105,64 @@ function hasPickup(p: Point | null | undefined): p is Point {
   return Boolean(p) && Number.isFinite(p!.lat) && Number.isFinite(p!.lng) && !(p!.lat === 0 && p!.lng === 0);
 }
 
+/**
+ * One check at a time: a second tap while one runs returns false and does not call `onBegin`
+ * (which clears the kept position of the first).
+ */
+export async function guardedCheck(
+  busy: { current: boolean },
+  onBegin: (() => void) | undefined,
+  work: () => Promise<boolean>,
+): Promise<boolean> {
+  if (busy.current) return false;
+  busy.current = true;
+  try {
+    onBegin?.();
+    return await work();
+  } finally {
+    busy.current = false;
+  }
+}
+
+/** How long to wait for the warning modal to finish closing before carrying on anyway. */
+export const IOS_CLOSE_SAFETY_MS = 1_500;
+export const ANDROID_CLOSE_FALLBACK_MS = 400;
+export function closeWaitMs(platform: string): number {
+  return platform === 'ios' ? IOS_CLOSE_SAFETY_MS : ANDROID_CLOSE_FALLBACK_MS;
+}
+
+/**
+ * Resolves when the warning modal has finished closing: at once if none was shown; on its dismiss event
+ * (iOS has one; Android does not); or, as a safety, after `closeWaitMs` counted from the moment the modal was
+ * really hidden (`whenHidden` calls back then), never from before. On iOS two modals cannot show at once, so
+ * the next one waits for this.
+ */
+export function waitForWarningClosed(args: {
+  warned: boolean;
+  platform: string;
+  /** Registers the callback the modal's onDismiss will call. */
+  onDismiss: (done: () => void) => void;
+  /** Calls back once the warning has been set hidden (at once if it already is). */
+  whenHidden: (start: () => void) => void;
+  waitMs?: number;
+}): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (!args.warned) return resolve();
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    args.onDismiss(done);
+    args.whenHidden(() => {
+      if (!settled) timer = setTimeout(done, args.waitMs ?? closeWaitMs(args.platform));
+    });
+  });
+}
+
 export type ArrivalChoice = 'go' | 'here';
 
 /**
@@ -120,7 +178,9 @@ export async function runArrivalCheck(args: {
   ask: (distanceM: number, mocked: boolean) => Promise<ArrivalChoice>;
 }): Promise<boolean> {
   const pickup = hasPickup(args.pickup) ? args.pickup : null;
-  const fix = pickup ? await args.readFix().catch(() => null) : null;
+  const read = pickup ? await args.readFix().catch(() => null) : null;
+  // A fix with no real coordinates is no fix.
+  const fix = read && Number.isFinite(read.lat) && Number.isFinite(read.lng) ? read : null;
   if (!fix || !pickup) {
     await args.send();
     return true;

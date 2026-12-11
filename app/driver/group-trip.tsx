@@ -49,6 +49,7 @@ export default function DriverGroupTripScreen() {
 
   const [nowMs, setNowMs] = useState(Date.now());
   const [busy, setBusy] = useState(false);
+  const [codeKey, setCodeKey] = useState(0);
   const [codeFor, setCodeFor] = useState<DriverGroupSeat | null>(null);
   const [unpaid, setUnpaid] = useState<{ seat: DriverGroupSeat; minutes: number; amountNgn: number } | null>(null);
   // "Yes, start" sent and not answered yet (one tap, one start).
@@ -189,6 +190,7 @@ export default function DriverGroupTripScreen() {
         if (sent && seat.tripCodeRequired) {
           // After the warning has closed: two modals at once do not show on iOS.
           await arrival.closed();
+          setCodeKey((k) => k + 1);
           setCodeFor(seat);
         }
       } catch (err) {
@@ -289,6 +291,7 @@ export default function DriverGroupTripScreen() {
       ) : null}
 
       <TripCodeSheet
+        key={codeKey}
         visible={codeFor !== null}
         rideId={codeFor?.rideId ?? ''}
         riderName={codeFor?.riderName}
@@ -372,11 +375,11 @@ function NextStop({
       {action === 'arrive' ? (
         <View style={styles.row}>
           <AppButton title="Navigate" variant="ghost" onPress={onNavigate} style={styles.flex} />
-          <AppButton title="Arrived" onPress={onArrive} loading={busy} style={styles.flex} />
+          <AppButton title="Arrived" onPress={onArrive} loading={busy} loadingTitle="Checking…" style={styles.flex} />
         </View>
       ) : action === 'code' ? (
         <>
-          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} />
+          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} loadingTitle="Checking…" />
           {canContinueWithout(seat, nowMs) ? (
             <AppButton title={`Go on without ${seat.riderName}`} variant="danger" onPress={onSkip} disabled={busy} />
           ) : null}

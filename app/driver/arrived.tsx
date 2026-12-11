@@ -49,6 +49,9 @@ export default function DriverArrivedScreen() {
   const [nowMs, setNowMs] = useState(Date.now());
   const [copied, setCopied] = useState(false);
   const [codeSheetOpen, setCodeSheetOpen] = useState(false);
+  const [codeSheetKey, setCodeSheetKey] = useState(0);
+  // Start trip tapped and not yet sent or handed to the code sheet (the button shows it).
+  const [starting, setStarting] = useState(false);
   // The rider's wallet could not cover the waiting: the driver is asked before the trip starts.
   const [unpaid, setUnpaid] = useState<{ minutes: number; amountNgn: number } | null>(null);
   const [startingAnyway, setStartingAnyway] = useState(false);
@@ -100,7 +103,9 @@ export default function DriverArrivedScreen() {
   };
 
   const handleStartTrip = async () => {
+    if (starting) return;
     // The rider's 4-digit trip code first, when this trip has one.
+    setStarting(true);
     try {
       const sent = await arrival.check(
         ride.pickup,
@@ -115,10 +120,14 @@ export default function DriverArrivedScreen() {
       if (sent && ride.tripCodeRequired) {
         // After the warning has closed: two modals at once do not show on iOS.
         await arrival.closed();
+        // A new key each time: a sheet that thinks it is open but never showed is presented afresh.
+        setCodeSheetKey((k) => k + 1);
         setCodeSheetOpen(true);
       }
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -250,8 +259,9 @@ export default function DriverArrivedScreen() {
       {/* The waiting price: the rider's offer to accept or counter (nothing charged until agreed). */}
       <DriverWaitingDeal nowMs={nowMs} onAnswer={answerWaiting} waiting={waitInfo} />
 
-      <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || startingAnyway} />
+      <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || starting || startingAnyway} loadingTitle={startingAnyway ? undefined : 'Checking…'} />
       <TripCodeSheet
+        key={codeSheetKey}
         visible={codeSheetOpen}
         rideId={ride.rideId}
         riderName={ride.riderName}

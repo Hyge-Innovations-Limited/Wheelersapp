@@ -310,7 +310,7 @@ export default function DriverNavigationScreen() {
           </View>
         </AppCard>
 
-        <AppButton title={faceDue ? 'Scan your face' : "I've arrived"} onPress={handleArrived} loading={arrival.checking} />
+        <AppButton title={faceDue ? 'Scan your face' : "I've arrived"} onPress={handleArrived} loading={arrival.checking} loadingTitle="Checking…" />
         <Pressable onPress={handleCancelTrip} style={styles.cancelLink}>
           <AppText variant="bodySmall" color={theme.colors.muted}>
             Can&apos;t do this trip? Cancel

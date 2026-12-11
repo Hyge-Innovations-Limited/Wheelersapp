@@ -169,14 +169,25 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.ok(nav.indexOf("faceDue") < nav.indexOf('arrival.check'));
   assert.match(nav, /if \(faceDue\) \{\s*router\.push\('\/driver\/face-check' as Href\);\s*return;\s*\}/);
   const arr = src('app/driver/arrived.tsx');
-  assert.match(arr, /arrival\.check\(\s*ride\.pickup/);
+  assert.match(arr, /arrival\.check\(\s*ride\.pickup,\s*async \(geo\) => \{/);
   assert.ok(arr.includes('onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}'));
   assert.ok(arr.includes('await startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current });'));
-  assert.match(arr, /loading=\{arrival\.checking \|\| startingAnyway\}/);
+  assert.match(arr, /loading=\{arrival\.checking \|\| starting \|\| startingAnyway\}/);
   assert.match(nav, /loading=\{arrival\.checking\}/);
   assert.equal((arr.match(/await arrival\.closed\(\)/g) ?? []).length, 1);
   assert.equal((src('app/driver/group-trip.tsx').match(/await arrival\.closed\(\)/g) ?? []).length, 1);
-  assert.ok(src('app/driver/group-trip.tsx').includes('{ geo: startGeoRef.current })'));
+  const g2 = src('app/driver/group-trip.tsx');
+  assert.ok(g2.includes('{ geo: startGeoRef.current })'));
+  assert.ok(g2.includes('() => { startGeoRef.current = undefined; },'));
+  assert.doesNotMatch(g2, /startGeoRef\.current = undefined;\n\s*const sent/);
+  assert.match(g2, /seatPickup\(group, seat\.rideId\),\s*async \(geo\) => \{/);
+  assert.ok(g2.includes('groupSeat(\'start\', codeFor.rideId, code || undefined, { geo: startGeoRef.current })'));
+  assert.equal((g2.match(/loadingTitle="Checking…"/g) ?? []).length, 2);
+  assert.ok(src('app/driver/navigation.tsx').includes('loadingTitle="Checking…"'));
+  assert.ok(arr.includes("loadingTitle={startingAnyway ? undefined : 'Checking…'}"));
+  assert.ok(src('components/app-button.tsx').includes("loading ? (loadingTitle ?? 'Submitting…') : title"));
+  assert.match(arr, /key=\{codeSheetKey\}/);
+  assert.match(g2, /key=\{codeKey\}/);
   const w = src('components/ArrivalWarning.tsx');
   assert.match(arr, /\(\) => \{ startGeoRef\.current = undefined; \}/);
   assert.doesNotMatch(arr, /startGeoRef\.current = undefined;\n\s*const sent/);
@@ -184,13 +195,13 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.match(w, /accessibilityRole="header"/);
   assert.match(w, /accessible=\{false\} importantForAccessibility="no"/);
   assert.match(w, /onDismiss=\{onDismiss\}/);
-  assert.match(src('lib/use-arrival-guard.tsx'), /CLOSE_FALLBACK_MS/);
+  assert.match(src('lib/use-arrival-guard.tsx'), /waitForWarningClosed\(\{\s*warned,\s*platform: Platform\.OS/);
   const grp = src('app/driver/group-trip.tsx');
   assert.equal((grp.match(/seatPickup\(group/g) ?? []).length, 2);
 });
 
 test('fake GPS words: mocked at 0 m says so; far says the distance', async () => {
-  assert.equal(A.warningText(0, true), 'Your GPS looks fake.');
+  assert.equal(A.warningText(0, true), 'Your GPS looks fake. Turn it off.');
   assert.equal(A.warningText(300, false), "You're 300 m from the pickup.");
   const asked = [];
   await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(0, { mocked: true }), send: async () => {}, ask: async (d, m) => { asked.push([Math.round(d), m]); return 'go'; } });
@@ -215,4 +226,78 @@ test('NaN or Infinity accuracy counts as 0 in the threshold', () => {
   assert.equal(A.needsWarning(101, Infinity, false), true);
   assert.equal(A.needsWarning(100, NaN, false), false);
   assert.equal(A.needsWarning(120, 20, false), false);
+});
+
+test('one check at a time: a second tap returns false and never calls onBegin', async () => {
+  const busy = { current: false };
+  let begins = 0;
+  let release;
+  const first = A.guardedCheck(busy, () => { begins++; }, () => new Promise((r) => { release = () => r(true); }));
+  const second = await A.guardedCheck(busy, () => { begins++; }, async () => true);
+  assert.equal(second, false);
+  assert.equal(begins, 1);
+  release();
+  assert.equal(await first, true);
+  assert.equal(busy.current, false);
+  // free again afterwards, and also after a throw
+  await assert.rejects(A.guardedCheck(busy, undefined, async () => { throw new Error('x'); }), /x/);
+  assert.equal(busy.current, false);
+  assert.equal(await A.guardedCheck(busy, () => { begins++; }, async () => true), true);
+  assert.equal(begins, 2);
+});
+
+test('close wait: platform timings', () => {
+  assert.equal(A.closeWaitMs('ios'), 1500);
+  assert.equal(A.closeWaitMs('android'), 400);
+  assert.ok(A.closeWaitMs('ios') >= 1500);
+});
+
+const closer = (over = {}) => {
+  const h = { dismiss: null, hidden: null };
+  const p = A.waitForWarningClosed({
+    warned: true, platform: 'android', waitMs: 30,
+    onDismiss: (d) => { h.dismiss = d; },
+    whenHidden: (start) => { h.hidden = start; },
+    ...over,
+  });
+  return { h, p };
+};
+const settles = async (p, ms) => Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))]);
+
+test('close wait: no warning shown resolves at once', async () => {
+  let registered = false;
+  await A.waitForWarningClosed({ warned: false, platform: 'ios', onDismiss: () => { registered = true; }, whenHidden: () => { registered = true; } });
+  assert.equal(registered, false);
+});
+
+test('close wait: resolves on dismiss, even before the timer would start', async () => {
+  const { h, p } = closer({ waitMs: 5000 });
+  assert.equal(await settles(p, 20), false);
+  h.dismiss();
+  assert.equal(await settles(p, 50), true);
+});
+
+test('close wait: the timer counts only from when the warning is hidden', async () => {
+  const { h, p } = closer({ waitMs: 40 });
+  assert.equal(await settles(p, 120), false); // never hidden, never dismissed: still waiting
+  h.hidden();
+  assert.equal(await settles(p, 15), false);
+  assert.equal(await settles(p, 200), true);
+});
+
+test('close wait: iOS waits the long safety, Android the short one', async () => {
+  const ios = closer({ platform: 'ios', waitMs: undefined });
+  ios.h.hidden();
+  assert.equal(await settles(ios.p, 600), false); // android timing (400) would be done
+  const and = closer({ platform: 'android', waitMs: undefined });
+  and.h.hidden();
+  assert.equal(await settles(and.p, 800), true);
+});
+
+test('non-finite fix coordinates are no fix', async () => {
+  for (const bad of [{ lat: NaN, lng: 3.3 }, { lat: 6.6, lng: Infinity }]) {
+    const r = await run({ ...fixAt(5000), ...bad }, 'go');
+    assert.deepEqual(r.sent, [undefined]);
+    assert.equal(r.asked.length, 0);
+  }
 });

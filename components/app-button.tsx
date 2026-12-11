@@ -11,6 +11,8 @@ type AppButtonProps = {
   variant?: Variant;
   disabled?: boolean;
   loading?: boolean;
+  /** Words while loading; default "Submitting…". */
+  loadingTitle?: string;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -48,6 +50,7 @@ export function AppButton({
   variant = 'primary',
   disabled,
   loading,
+  loadingTitle,
   style,
 }: AppButtonProps) {
   const current = variantStyles[variant];
@@ -77,7 +80,7 @@ export function AppButton({
       <View style={styles.content}>
         {loading && <ActivityIndicator size="small" color={current.textColor} />}
         <AppText variant="label" color={current.textColor} style={styles.label}>
-          {loading ? 'Submitting…' : title}
+          {loading ? (loadingTitle ?? 'Submitting…') : title}
         </AppText>
       </View>
     </Pressable>

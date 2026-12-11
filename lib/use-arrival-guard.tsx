@@ -1,13 +1,11 @@
-import { createElement, useCallback, useRef, useState, type ReactElement } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Platform } from 'react-native';
 
 import { ArrivalWarning } from '@/components/ArrivalWarning';
-import { runArrivalCheck, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
+import { guardedCheck, runArrivalCheck, waitForWarningClosed, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
 import { readDriverArrivalFix } from '@/lib/location';
 
 type Point = { lat: number; lng: number };
-
-/** If the modal's own "finished closing" never comes (Android has none), carry on after this. */
-const CLOSE_FALLBACK_MS = 400;
 
 /**
  * Before "I've arrived" / "Start trip" is sent: reads the phone's fix, and past the radius (or a fake fix) shows
@@ -29,13 +27,22 @@ export function useArrivalGuard(): {
   const answerRef = useRef<((choice: ArrivalChoice) => void) | null>(null);
   const warnedRef = useRef(false);
   const dismissedRef = useRef<(() => void) | null>(null);
+  // True once React has really set the warning hidden; the close timer counts from then.
+  const hiddenRef = useRef(true);
+  const whenHiddenRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    hiddenRef.current = shown === null;
+    if (shown === null) {
+      const start = whenHiddenRef.current;
+      whenHiddenRef.current = null;
+      start?.();
+    }
+  }, [shown]);
 
   const check = useCallback(async (pickup: Point | null | undefined, send: (geo?: ArrivalGeo) => Promise<void>, onBegin?: () => void) => {
-    if (busyRef.current) return false;
-    busyRef.current = true;
+    return guardedCheck(busyRef, onBegin, async () => {
     warnedRef.current = false;
     setChecking(true);
-    onBegin?.();
     try {
       return await runArrivalCheck({
         pickup,
@@ -50,29 +57,29 @@ export function useArrivalGuard(): {
           }),
       });
     } finally {
-      busyRef.current = false;
       answerRef.current = null;
       setShown(null);
       setLocked(false);
       setChecking(false);
     }
+    });
   }, []);
 
-  const closed = useCallback(
-    () =>
-      new Promise<void>((resolve) => {
-        if (!warnedRef.current) return resolve();
-        warnedRef.current = false;
-        const done = () => {
-          dismissedRef.current = null;
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(done, CLOSE_FALLBACK_MS);
+  const closed = useCallback(() => {
+    const warned = warnedRef.current;
+    warnedRef.current = false;
+    return waitForWarningClosed({
+      warned,
+      platform: Platform.OS,
+      onDismiss: (done) => {
         dismissedRef.current = done;
-      }),
-    [],
-  );
+      },
+      whenHidden: (start) => {
+        if (hiddenRef.current) start();
+        else whenHiddenRef.current = start;
+      },
+    });
+  }, []);
 
   const answer = useCallback((choice: ArrivalChoice) => {
     const resolve = answerRef.current;

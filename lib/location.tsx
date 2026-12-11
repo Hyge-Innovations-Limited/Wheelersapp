@@ -158,7 +158,12 @@ export function readDriverArrivalFix(): Promise<ArrivalFix | null> {
         : null,
     getLast: async (maxAge) =>
       typeof Location.getLastKnownPositionAsync === "function"
-        ? toFix(await Location.getLastKnownPositionAsync({ maxAge }))
+        ? toFix(
+            await Promise.race([
+              Location.getLastKnownPositionAsync({ maxAge }),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+            ]),
+          )
         : null,
   });
 }
