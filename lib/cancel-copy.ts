@@ -23,15 +23,25 @@ const REASON_MAX = 140;
 function cleanReason(raw: string): string {
   const oneLine = raw
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
-    .replace(/[“”„‟″‶«»〝〞〟＂"]/gu, "'")
+    .replace(/[“”„‟″‶«»〝〞〟＂"❝❞〃ʺ״🙶🙷🙸]/gu, "'")
     .replace(/[\u115F\u1160\u3164\uFFA0\u2800]/gu, ' ')
     .replace(/(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D|\u200D(?!\p{Extended_Pictographic})|(?!\u200D)[\p{Cc}\p{Cf}]/gu, (c) => (/\s/u.test(c) ? ' ' : ''))
     .replace(/(\p{M}{3})\p{M}+/gu, '$1')
+    .replace(/(^|\s)\p{M}+/gu, '$1')
     .replace(/\s+/gu, ' ')
     .trim();
-  const chars = Array.from(oneLine);
-  if (chars.length <= REASON_MAX) return oneLine;
-  return `${chars.slice(0, REASON_MAX).join('').replace(/[\p{M}\u200D\s]+$/u, '')}…`;
+  const cps = Array.from(oneLine);
+  if (cps.length <= REASON_MAX) return oneLine;
+  // Cut between whole characters: never inside a mark, joiner, skin tone or flag.
+  const continues = (cp: string | undefined) => !!cp && (cp === '\u200D' || cp === '\uFE0F' || /^[\p{M}\p{Emoji_Modifier}]$/u.test(cp));
+  let n = REASON_MAX;
+  while (n > 0 && (continues(cps[n]) || cps[n - 1] === '\u200D')) n -= 1;
+  let flags = 0;
+  while (n - 1 - flags >= 0 && /^[\u{1F1E6}-\u{1F1FF}]$/u.test(cps[n - 1 - flags])) flags += 1;
+  if (flags % 2 === 1) n -= 1;
+  // One character longer than the whole cap: nothing honest to show.
+  if (n === 0) return '';
+  return `${cps.slice(0, n).join('').trimEnd()}…`;
 }
 
 /**

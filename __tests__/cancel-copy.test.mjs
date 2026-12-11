@@ -125,8 +125,6 @@ test('a 5000-character reason is capped at 140 and marked', () => {
   assert.ok(said.endsWith('…'));
   assert.equal(driverCancelNotice({ reason: 'y'.repeat(140), cancelledBy: 'rider' }).body.includes('…'), false);
   assert.equal(driverCancelNotice({ reason: 'y'.repeat(141), cancelledBy: 'rider' }).body.includes('…'), true);
-  const cutOnMark = driverCancelNotice({ reason: 'z'.repeat(139) + 'é́', cancelledBy: 'rider' }).body.match(/“(.*)”/)[1];
-  assert.equal(cutOnMark, 'z'.repeat(139) + 'e…', 'a combining mark left alone at the cut is dropped');
 });
 
 const said1 = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body.match(/“(.*)”/s)?.[1];
@@ -155,4 +153,39 @@ test('emoji joiners survive; bidi controls, lone joiners and lone surrogates go'
   assert.equal(said1('🤦🏾‍♂️ sigh'), '🤦🏾‍♂️ sigh');
   assert.equal(said1('a‮b‍c ‍'), 'abc');
   assert.equal(said1('a\uD800b\uDC00c😀'), 'abc😀');
+});
+
+test('the 140 cut never splits a character and never strips a finished one', () => {
+  const cut = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1];
+  const z = (n) => 'z'.repeat(n);
+  const heart = '❤️', yo = 'ẹ̀', ng = '\u{1F1F3}\u{1F1EC}', family = '\u{1F468}‍\u{1F469}‍\u{1F467}', thumb = '\u{1F44D}\u{1F3FD}';
+  assert.equal(cut(z(138) + yo + 'x'), z(138) + yo + '…', 'a finished mark stays');
+  assert.equal(cut(z(138) + heart + 'x'), z(138) + heart + '…', 'a finished emoji stays');
+  assert.equal(cut(z(139) + yo), z(139) + '…', 'a base cut from its mark goes whole');
+  assert.equal(cut(z(139) + ng), z(139) + '…', 'half a flag goes');
+  assert.equal(cut(z(137) + family), z(137) + '…', 'a joined family goes whole');
+  assert.equal(cut(z(139) + thumb), z(139) + '…', 'a skin tone is not left behind');
+  assert.equal(cut(z(139) + ' ' + 'q'.repeat(5)), z(139) + '…', 'trailing space trimmed before the dots');
+});
+
+test('marks at the start or right after a space are dropped; the extra quote marks become a plain one', () => {
+  const one = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1];
+  assert.equal(one('́́hi ̀there'), 'hi there');
+  assert.equal(one('❝x❞ 〃 ʺ ״ \u{1F676}\u{1F677}\u{1F678}'), "'x' ' ' ' '''");
+});
+
+test('a lone mark never leaves a blank; one character longer than the cap shows the no-reason wording', () => {
+  const quiet = 'The rider cancelled this trip. You can keep taking other requests.';
+  const body = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body;
+  const one = (reason) => body(reason).match(/“(.*)”/)[1];
+  assert.equal(body('́ ́'), quiet);
+  assert.equal(one('x ́ y'), 'x y');
+  assert.equal(one('x ́́ ́ y'), 'x y');
+  assert.equal(one('́ hi'), 'hi');
+  assert.equal(one('hi ́'), 'hi');
+  const chain = '\u{1F468}' + '‍\u{1F469}'.repeat(200);
+  assert.equal(body(chain), quiet, 'a 401-code-point joined chain is one character: nothing is shown');
+  const keycap = '1️⃣';
+  assert.equal(driverCancelNotice({ reason: 'z'.repeat(139) + keycap, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1], 'z'.repeat(139) + '…');
+  assert.equal(driverCancelNotice({ reason: 'z'.repeat(138) + keycap, cancelledBy: 'rider' }).body.match(/“(.*)”/)[1], 'z'.repeat(138) + '…');
 });
