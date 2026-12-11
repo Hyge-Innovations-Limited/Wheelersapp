@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Modal,
   Pressable,
+  SectionList,
   StyleSheet,
   TextInput,
   View,
@@ -35,6 +35,8 @@ import { useCachedQuery } from '@/lib/cached-query';
 import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 import { LockIcon } from '@/components/security-icons';
+import { BankMark } from '@/components/rider/bank-mark';
+import { bankSections, searchBanks } from '@/lib/bank-list';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -113,9 +115,11 @@ export default function DriverWithdrawScreen() {
 
   const [step, setStep] = useState<Step>('bank');
   // The bank list hardly changes: kept on the phone for a week, not fetched on every open.
+  // Every bank Paystack pays to (up to 1000). New key: phones still holding the old 20 fetch again.
   const bankList = useCachedQuery<WithdrawalBankNetwork[]>({
-    key: 'banks',
-    fetcher: (accessToken) => getWithdrawalBankNetworks({ accessToken }).then((res) => res.items),
+    key: 'banks:all',
+    fetcher: (accessToken) =>
+      getWithdrawalBankNetworks({ accessToken, country: 'NG', limit: 1000 }).then((res) => res.items),
     staleMs: 7 * 24 * 60 * 60 * 1000,
   });
   const banks = bankList.data ?? [];
@@ -157,9 +161,15 @@ export default function DriverWithdrawScreen() {
     setStep('bank');
   };
 
-  const filteredBanks = bankSearchQuery
-    ? banks.filter((b) => b.name.toLowerCase().includes(bankSearchQuery.toLowerCase()))
-    : banks;
+  // No search: the popular banks, then every bank A–Z under its letter. A search: every match, best first.
+  const bankQuery = bankSearchQuery.trim();
+  const bankListSections = (bankQuery ? [{ title: '', data: searchBanks(banks, bankQuery) }] : bankSections(banks))
+    .filter((section) => section.data.length > 0)
+    .map((section) => ({
+      title: section.title,
+      // A popular bank is listed twice (on top and under its letter): each row gets its own key.
+      data: section.data.map((bank, index) => ({ bank, listKey: `${section.title}:${getBankId(bank) || index}` })),
+    }));
 
   const pinAccessToken = useCallback(() => getAccessTokenWithRetry(getAccessToken), [getAccessToken]);
   const pinGate = useWalletPin(pinAccessToken);
@@ -621,9 +631,10 @@ export default function DriverWithdrawScreen() {
             {banksLoading ? (
               <ActivityIndicator size="large" color={theme.colors.orange} style={{ marginTop: 40, marginBottom: 40 }} />
             ) : (
-              <FlatList
-                data={filteredBanks}
-                keyExtractor={(item, index) => getBankId(item) || String(index)}
+              <SectionList
+                sections={bankListSections}
+                keyExtractor={(row) => row.listKey}
+                stickySectionHeadersEnabled
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
@@ -633,8 +644,19 @@ export default function DriverWithdrawScreen() {
                     No banks found
                   </AppText>
                 }
-                renderItem={({ item }) => (
+                renderSectionHeader={({ section }) =>
+                  section.title ? (
+                    <View style={[styles.bankSection, isDark && { backgroundColor: theme.colors.black }]}>
+                      <AppText variant="label" color={theme.colors.muted} accessibilityRole="header">
+                        {section.title}
+                      </AppText>
+                    </View>
+                  ) : null
+                }
+                renderItem={({ item: { bank: item } }) => (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={item.name}
                     onPress={() => handleSelectBank(item)}
                     style={({ pressed }) => [
                       styles.bankItem,
@@ -642,11 +664,7 @@ export default function DriverWithdrawScreen() {
                       selectedBank && getBankId(selectedBank) === getBankId(item) && styles.bankItemSelected,
                     ]}
                   >
-                    <View style={styles.bankIconWrap}>
-                      <OnLight>
-                      <BankIcon size={18} />
-                      </OnLight>
-                    </View>
+                    <BankMark code={item.code} name={item.name} size={36} />
                     <AppText variant="body" style={styles.bankName} numberOfLines={2}>{item.name}</AppText>
                     {selectedBank && getBankId(selectedBank) === getBankId(item) && <CheckIcon />}
                   </Pressable>
@@ -930,15 +948,11 @@ const styles = StyleSheet.create({
   bankItemSelected: {
     backgroundColor: theme.colors.orangeLight,
   },
-  bankIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: theme.radii.xs,
-    backgroundColor: theme.colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: theme.borders.regular,
-    borderColor: theme.colors.borderLight,
+  bankSection: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 6,
+    backgroundColor: theme.colors.offWhite,
   },
   bankName: {
     flex: 1,
