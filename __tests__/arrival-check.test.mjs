@@ -367,7 +367,7 @@ test('wiring: guard wraps send, stable handlers, a11y focus, no live region, but
   assert.doesNotMatch(l, /setTimeout\(\(\) => resolve\((null|fallback)\)/);
 });
 
-test('sendOnce: pending send reused, done not repeated, other key/failed sends fresh', async () => {
+test('sendOnce: only a pending send is reused; a settled one never blocks a retry', async () => {
   const ref = { current: null };
   let calls = 0;
   let release;
@@ -376,18 +376,35 @@ test('sendOnce: pending send reused, done not repeated, other key/failed sends f
   const b = A.sendOnce(ref, 'arrive:r1', slow); // retap while pending
   assert.equal(calls, 1);
   release(); await Promise.all([a, b]);
-  await A.sendOnce(ref, 'arrive:r1', slow); // already succeeded
-  assert.equal(calls, 1);
   const fast = () => { calls++; return Promise.resolve(); };
+  await A.sendOnce(ref, 'arrive:r1', fast); // already succeeded: sends again
+  assert.equal(calls, 2);
   await A.sendOnce(ref, 'arrive:r2', fast); // other ride
   await A.sendOnce(ref, 'start:r2', fast); // other action
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   const bad = () => { calls++; return Promise.reject(new Error('x')); };
   await assert.rejects(A.sendOnce(ref, 'arrive:r3', bad));
   await A.sendOnce(ref, 'arrive:r3', fast); // retry after failure sends fresh
-  assert.equal(calls, 5);
+  assert.equal(calls, 6);
   await A.sendOnce(ref, undefined, fast); await A.sendOnce(ref, undefined, fast); // no key: always sends
-  assert.equal(calls, 7);
+  assert.equal(calls, 8);
+});
+test('sendOnce: a different key while one is pending sends fresh', async () => {
+  const ref = { current: null };
+  let calls = 0;
+  const hang = () => { calls++; return new Promise(() => {}); };
+  void A.sendOnce(ref, 'arrive:r1', hang);
+  void A.sendOnce(ref, 'arrive:r2', hang);
+  void A.sendOnce(ref, 'start:r2', hang);
+  assert.equal(calls, 3);
+});
+test('sendOnce: trip-code start (no-op send), then a retap still stores the geo', async () => {
+  const ref = { current: null };
+  const stored = [];
+  const noop = (geo) => () => { stored.push(geo); return Promise.resolve(); }; // like arrived.tsx: store geo, send nothing
+  await A.sendOnce(ref, 'start:r1', noop('g1'));
+  await A.sendOnce(ref, 'start:r1', noop('g2'));
+  assert.deepEqual(stored, ['g1', 'g2']);
 });
 test('sendOnce wiring: guard uses it, screens pass a key per action, ride and seat', () => {
   assert.match(src('lib/use-arrival-guard.tsx'), /sendWithin\(sendOnce\(sentRef, options\?\.key, \(\) => send\(geo\)\)\)/);

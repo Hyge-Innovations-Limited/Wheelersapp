@@ -242,13 +242,15 @@ export function sendWithin<T>(work: Promise<T>, ms: number = ARRIVAL_SEND_LIMIT_
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** The last arrival send of one hook: which action on which ride/seat, its promise, and whether it succeeded. */
-export type SentRecord = { key: string; promise: Promise<void>; ok: boolean };
+/** The arrival send of one hook that is still pending: which action on which ride/seat, and its promise. */
+export type SentRecord = { key: string; promise: Promise<void> };
 
 /**
- * Sends once per `key` (action + ride + seat). A send that is still pending is waited for, and one that already
- * succeeded is not sent again; a failed one is forgotten so a retry sends fresh. A different key sends fresh and
- * replaces the record. No key: always sends. The caller adds the time limit.
+ * Reuses a send of the same `key` (action + ride + seat) only while it is still pending (after the 15 s limit it can
+ * still land, and sending again would give riders a duplicate notice). The record is dropped when the send settles,
+ * success or failure: a send resolves on the local socket write, not on a server answer, so a finished send must
+ * never block a retry. A different key sends fresh and replaces the record. No key: always sends. The caller adds
+ * the time limit.
  */
 export function sendOnce(
   ref: { current: SentRecord | null },
@@ -257,17 +259,13 @@ export function sendOnce(
 ): Promise<void> {
   if (!key) return send();
   const last = ref.current;
-  if (last && last.key === key) return last.ok ? Promise.resolve() : last.promise;
+  if (last && last.key === key) return last.promise;
   const promise = send();
-  const record: SentRecord = { key, promise, ok: false };
+  const record: SentRecord = { key, promise };
   ref.current = record;
-  promise.then(
-    () => {
-      record.ok = true;
-    },
-    () => {
-      if (ref.current === record) ref.current = null;
-    },
-  );
+  const settled = () => {
+    if (ref.current === record) ref.current = null;
+  };
+  promise.then(settled, settled);
   return promise;
 }
