@@ -121,3 +121,34 @@ test('old payloads with no cancelledBy: codes are mapped as before', () => {
   assert.deepEqual(driverCancelNotice({}), quiet);
   assert.deepEqual(driverCancelNotice({ reason: '' }), quiet);
 });
+
+test('real Yoruba and Pidgin words, composed or with separate marks, show as typed', () => {
+  const decomposed = 'ọ́ ti pari, ẹ ṣé'; // ọ́ and ẹ as base + marks (at most 2 marks)
+  for (const reason of ['Mo ti yí ọkàn pa dà, ẹ ṣé', 'Abeg I no need am again, e don tey', 'Wahala dey, driver no dey move', 'Ẹ jọ̀wọ́, mo fẹ́ fagilé', decomposed]) {
+    assert.deepEqual(driverCancelNotice({ reason, cancelledBy: 'rider' }), said(reason), reason);
+  }
+});
+
+test('emoji sequences a rider types are kept whole (ZWJ family, skin tone, flag)', () => {
+  for (const reason of ['Family emergency 👨‍👩‍👧', 'Sorry 🙏🏾 plans changed', 'Back to 🇳🇬 today']) {
+    assert.deepEqual(driverCancelNotice({ reason, cancelledBy: 'rider' }), said(reason), reason);
+  }
+});
+
+test('a rider\'s own words with quotes: the quote is a plain apostrophe, nothing else changes', () => {
+  assert.deepEqual(driverCancelNotice({ reason: 'He said "come now" and I did not see him', cancelledBy: 'rider' }), said("He said 'come now' and I did not see him"));
+  assert.deepEqual(driverCancelNotice({ reason: 'He said “come now”', cancelledBy: 'rider' }), said("He said 'come now'"));
+  assert.deepEqual(driverCancelNotice({ reason: "Don't need it, it's late", cancelledBy: 'rider' }), said("Don't need it, it's late"));
+});
+
+test('ride page "Other: words" with the page\'s 200 characters of words is cut at 140 with an ellipsis (the 140 cap, on purpose)', () => {
+  const long = `Other: ${'w'.repeat(200)}`;
+  const body = driverCancelNotice({ reason: long, cancelledBy: 'rider' }).body;
+  assert.equal(body, `The rider cancelled this trip. They said: “${'Other: ' + 'w'.repeat(133)}…”`);
+});
+
+test('a full 140-character rider app text shows whole', () => {
+  const words = 'ab '.repeat(46) + 'ab'; // 140 characters
+  assert.equal(Array.from(words).length, 140);
+  assert.deepEqual(driverCancelNotice({ reason: words, cancelledBy: 'rider' }), said(words));
+});
