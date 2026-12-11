@@ -16,15 +16,29 @@ function looksLikeCode(reason: string): boolean {
   return /^[a-z0-9]+(_[a-z0-9]+)+$/i.test(reason) || /^[A-Z0-9_]+$/.test(reason);
 }
 
+const REASON_MAX = 200;
+
+/** A reason as one plain line: no control, format, bidi or zero-width characters, one space between words, at most 200 characters. */
+function cleanReason(raw: string): string {
+  const oneLine = raw.replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/gu, ' ').trim();
+  const chars = Array.from(oneLine);
+  return chars.length > REASON_MAX ? `${chars.slice(0, REASON_MAX).join('').trimEnd()}…` : oneLine;
+}
+
 /**
  * The alert for a cancelled trip, or null when there should be none: the
- * driver cancelled it themselves, and they already know.
+ * driver cancelled it themselves, and they already know. The reason is the rider's
+ * to write, so it never decides that: only cancelledBy 'driver', or a 'driver_cancelled'
+ * code that is not from the rider, means the driver did it.
  */
 export function driverCancelNotice(payload: { reason?: string; cancelledBy?: string }): { title: string; body: string } | null {
-  if (payload.cancelledBy === 'driver' || payload.reason === 'driver_cancelled') return null;
-  const reason = payload.reason?.trim();
+  if (payload.cancelledBy === 'driver' || (payload.reason === 'driver_cancelled' && payload.cancelledBy !== 'rider')) return null;
+  const reason = payload.reason ? cleanReason(payload.reason) : '';
+  // No rider client sends a reason code (riders send a listed sentence or their own words), so a rider's code is never put in
+  // system words: it is read as text, and a code-looking text gets no "They said" line.
+  const code = payload.cancelledBy !== 'rider' && reason && Object.prototype.hasOwnProperty.call(REASON_WORDS, reason) ? REASON_WORDS[reason] : null;
   const said = reason
-    ? REASON_WORDS[reason] ?? (looksLikeCode(reason) ? null : `They said: “${reason}”`)
+    ? code ?? (looksLikeCode(reason) ? null : `They said: “${reason}”`)
     : null;
   if (payload.cancelledBy === 'system') {
     return { title: 'Trip cancelled', body: said ?? 'This trip was cancelled. You can keep taking other requests.' };
