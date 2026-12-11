@@ -71,9 +71,9 @@ for (const [name, list] of [['ride page RIDE_CANCEL_REASONS', RIDE], ['ride page
 test('ride page "Other: their own words" and the app\'s own "Other" text show as typed', () => {
   assert.deepEqual(driverCancelNotice({ reason: 'Other: my phone died', cancelledBy: 'rider' }), said('Other: my phone died'));
   assert.deepEqual(driverCancelNotice({ reason: 'my phone died', cancelledBy: 'rider' }), said('my phone died'));
-  const at200 = 'a '.repeat(99) + 'ab';
-  assert.deepEqual(driverCancelNotice({ reason: `Other: ${'x'.repeat(193)}`, cancelledBy: 'rider' }), said(`Other: ${'x'.repeat(193)}`));
-  assert.equal(Array.from(at200).length, 200);
+  const at140 = `Other: ${'x'.repeat(133)}`;
+  assert.deepEqual(driverCancelNotice({ reason: at140, cancelledBy: 'rider' }), said(at140));
+  assert.equal(Array.from(at140).length, 140, 'the rider app caps its own words at 140');
 });
 
 test('the app\'s own words keep punctuation, accents and emoji', () => {

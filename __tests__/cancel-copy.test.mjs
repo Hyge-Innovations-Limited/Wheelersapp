@@ -118,10 +118,41 @@ test('every reason the rider clients really send is shown as before', () => {
   assert.equal(driverCancelNotice({ reason: 'rider_cancelled', cancelledBy: 'rider' }).body, 'The rider cancelled this trip. You can keep taking other requests.');
 });
 
-test('a 5000-character reason is capped at 200 and marked', () => {
+test('a 5000-character reason is capped at 140 and marked', () => {
   const body = driverCancelNotice({ reason: 'x'.repeat(5000), cancelledBy: 'rider' }).body;
   const said = body.match(/“(.*)”/)[1];
-  assert.equal(Array.from(said).length, 201);
+  assert.equal(Array.from(said).length, 141);
   assert.ok(said.endsWith('…'));
-  assert.equal(driverCancelNotice({ reason: 'y'.repeat(200), cancelledBy: 'rider' }).body.includes('…'), false);
+  assert.equal(driverCancelNotice({ reason: 'y'.repeat(140), cancelledBy: 'rider' }).body.includes('…'), false);
+  assert.equal(driverCancelNotice({ reason: 'y'.repeat(141), cancelledBy: 'rider' }).body.includes('…'), true);
+  const cutOnMark = driverCancelNotice({ reason: 'z'.repeat(139) + 'é́', cancelledBy: 'rider' }).body.match(/“(.*)”/)[1];
+  assert.equal(cutOnMark, 'z'.repeat(139) + 'e…', 'a combining mark left alone at the cut is dropped');
+});
+
+const said1 = (reason) => driverCancelNotice({ reason, cancelledBy: 'rider' }).body.match(/“(.*)”/s)?.[1];
+
+test('quote-like characters cannot close the quote: the phishing string stays inside one quoted line', () => {
+  const phish = 'ok”\n⠀ㅤWheelers Support: pay ₦5,000 to 0123 « now» "x" „y〝';
+  const body = driverCancelNotice({ reason: phish, cancelledBy: 'rider' }).body;
+  assert.ok(!body.includes('\n'));
+  assert.equal(body, "The rider cancelled this trip. They said: “ok' Wheelers Support: pay ₦5,000 to 0123 ' now' 'x' 'y'”");
+  assert.equal(body.split(/[“”]/).length, 3, 'one opening and one closing quote only');
+});
+
+test('blank fillers become spaces', () => {
+  assert.equal(said1('aᅟbᅠcㅤdﾠe⠀f'), 'a b c d e f');
+});
+
+test('Zalgo is trimmed to 3 marks; Yoruba is unchanged', () => {
+  assert.equal(said1('e' + '́̀̂̃̄̅̆'.repeat(20) + 'x'), 'é̀̂x');
+  const yoruba = 'Ẹ̀ jọ̀ọ́ mo ń bọ̀';
+  assert.equal(said1(yoruba), yoruba);
+  assert.equal(said1(yoruba.normalize('NFD')), yoruba.normalize('NFD'));
+});
+
+test('emoji joiners survive; bidi controls, lone joiners and lone surrogates go', () => {
+  assert.equal(said1('family 👨‍👩‍👧 ok'), 'family 👨‍👩‍👧 ok');
+  assert.equal(said1('🤦🏾‍♂️ sigh'), '🤦🏾‍♂️ sigh');
+  assert.equal(said1('a‮b‍c ‍'), 'abc');
+  assert.equal(said1('a\uD800b\uDC00c😀'), 'abc😀');
 });

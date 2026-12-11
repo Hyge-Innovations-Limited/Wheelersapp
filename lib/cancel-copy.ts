@@ -16,13 +16,22 @@ function looksLikeCode(reason: string): boolean {
   return /^[a-z0-9]+(_[a-z0-9]+)+$/i.test(reason) || /^[A-Z0-9_]+$/.test(reason);
 }
 
-const REASON_MAX = 200;
+const REASON_MAX = 140;
 
-/** A reason as one plain line: no control, format, bidi or zero-width characters, one space between words, at most 200 characters. */
+/** A reason as one plain line a rider cannot dress up: no lone surrogates, no quote marks, no blank fillers, no control, format or bidi
+ *  characters (a ZWJ only between emoji), at most 3 combining marks in a row, one space between words, at most 140 characters. */
 function cleanReason(raw: string): string {
-  const oneLine = raw.replace(/\s+/gu, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/gu, ' ').trim();
+  const oneLine = raw
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/[“”„‟″‶«»〝〞〟＂"]/gu, "'")
+    .replace(/[\u115F\u1160\u3164\uFFA0\u2800]/gu, ' ')
+    .replace(/(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D|\u200D(?!\p{Extended_Pictographic})|(?!\u200D)[\p{Cc}\p{Cf}]/gu, (c) => (/\s/u.test(c) ? ' ' : ''))
+    .replace(/(\p{M}{3})\p{M}+/gu, '$1')
+    .replace(/\s+/gu, ' ')
+    .trim();
   const chars = Array.from(oneLine);
-  return chars.length > REASON_MAX ? `${chars.slice(0, REASON_MAX).join('').trimEnd()}…` : oneLine;
+  if (chars.length <= REASON_MAX) return oneLine;
+  return `${chars.slice(0, REASON_MAX).join('').replace(/[\p{M}\u200D\s]+$/u, '')}…`;
 }
 
 /**
