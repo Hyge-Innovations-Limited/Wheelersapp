@@ -20,7 +20,7 @@ import {
 } from "react";
 
 import { BackgroundLocationDisclosure } from "@/components/BackgroundLocationDisclosure";
-import { readArrivalFix, type ArrivalFix, type ArrivalRead } from "@/lib/arrival-check";
+import { readArrivalFix, within, type ArrivalFix, type ArrivalRead } from "@/lib/arrival-check";
 import { isPlusCode, ownPlacesOn, readableNameForSpot, rememberExactPlace, setPlaceSearchBias } from "@/lib/google-places";
 
 /**
@@ -166,20 +166,15 @@ export function readDriverArrivalFix(): Promise<ArrivalRead> {
     getLast: async (maxAge) =>
       typeof Location.getLastKnownPositionAsync === "function"
         ? toFix(
-            await Promise.race([
-              Location.getLastKnownPositionAsync({ maxAge }),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
-            ]),
+            await within(Location.getLastKnownPositionAsync({ maxAge }), null, 3_000),
           )
         : null,
     whyNone: async () => {
       // Each call is raced against 2 s so "Checking…" can never hang here.
-      const within = <T,>(work: Promise<T>, fallback: T): Promise<T> =>
-        Promise.race([work.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 2_000))]);
-      const permission = await within(Location.getForegroundPermissionsAsync(), null);
+      const permission = await within(Location.getForegroundPermissionsAsync(), null, 2_000);
       if (permission && !permission.granted) return "denied";
       const services =
-        typeof Location.hasServicesEnabledAsync === "function" ? await within(Location.hasServicesEnabledAsync(), true) : true;
+        typeof Location.hasServicesEnabledAsync === "function" ? await within(Location.hasServicesEnabledAsync(), true, 2_000) : true;
       return services ? null : "off";
     },
   });

@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from 'react';
-import { useEffect } from 'react';
-import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AccessibilityInfo, BackHandler, findNodeHandle, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
@@ -36,17 +36,27 @@ export function ArrivalWarning({ distanceM, mocked = false, answered, onGo, onHe
     });
     return () => sub.remove();
   }, [shown, locked, onGo]);
-  // VoiceOver does not read live regions: say it.
+  // Screen readers: move focus to the header when the card shows (about 300 ms later, once it is drawn). iPhone
+  // VoiceOver is also told the words; on Android the focus move reads the header, so announcing too would read it twice.
+  const headerRef = useRef<View>(null);
   useEffect(() => {
-    if (distanceM !== null) AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked));
-  }, [distanceM, mocked]);
+    if (!shown) return;
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked));
+    const timer = setTimeout(() => {
+      const node = headerRef.current ? findNodeHandle(headerRef.current) : null;
+      if (node) AccessibilityInfo.setAccessibilityFocus(node);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [shown, distanceM, mocked]);
   if (distanceM === null) return null;
   return (
     <View style={styles.overlay} accessibilityViewIsModal pointerEvents="box-none">
       <Pressable accessible={false} importantForAccessibility="no" style={styles.backdrop} onPress={locked ? undefined : onGo} />
-      <View style={[styles.sheet, { paddingBottom: theme.spacing.xl + insets.bottom }]} accessibilityLiveRegion="assertive">
+      <View style={[styles.sheet, { paddingBottom: theme.spacing.xl + insets.bottom }]}>
         <OnLight>
-          <AppText variant="h2" accessibilityRole="header">{warningText(distanceM, mocked)}</AppText>
+          <View ref={headerRef} accessible accessibilityRole="header">
+            <AppText variant="h2">{warningText(distanceM, mocked)}</AppText>
+          </View>
         </OnLight>
         <AppButton title="Go to pickup" onPress={onGo} disabled={locked} />
         <AppButton title="I'm here" variant="ghost" onPress={onHere} disabled={locked} loading={answered === 'here'} loadingTitle="Sending…" />

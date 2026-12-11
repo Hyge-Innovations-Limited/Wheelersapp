@@ -2,7 +2,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { createElement, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { ArrivalWarning } from '@/components/ArrivalWarning';
-import { guardedCheck, runArrivalCheck, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
+import { guardedCheck, runArrivalCheck, sendWithin, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
 import { readDriverArrivalFix } from '@/lib/location';
 
 type Point = { lat: number; lng: number };
@@ -43,7 +43,8 @@ export function useArrivalGuard(): {
           return await runArrivalCheck({
             pickup,
             readFix: readDriverArrivalFix,
-            send,
+            // Gives up after 15 s (throws), so the card can never stay on "Sending…".
+            send: (geo) => sendWithin(send(geo)),
             stillCurrent: options?.stillCurrent,
             ask: (metres, mocked) =>
               new Promise<ArrivalChoice>((resolve) => {
@@ -76,12 +77,14 @@ export function useArrivalGuard(): {
   }, [focused]);
   useEffect(() => () => answerRef.current?.('go'), []);
 
+  const onGo = useCallback(() => answer('go'), [answer]);
+  const onHere = useCallback(() => answer('here'), [answer]);
   const warning = createElement(ArrivalWarning, {
     distanceM: shown?.metres ?? null,
     mocked: shown?.mocked ?? false,
     answered,
-    onGo: () => answer('go'),
-    onHere: () => answer('here'),
+    onGo,
+    onHere,
   });
   return { check, checking, warningUp: shown !== null, warning };
 }

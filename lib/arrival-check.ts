@@ -213,3 +213,31 @@ export function seatPickup(
   const stop = group?.stops.find((s) => s.rideId === seatRideId && s.kind === 'pickup');
   return stop ? { lat: stop.lat, lng: stop.lng } : null;
 }
+
+/**
+ * `work`, or `fallback` when it fails or takes longer than `ms`. The timer is always cleared.
+ */
+export function within<T>(work: Promise<T>, fallback: T, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  return Promise.race([work.catch(() => fallback), late]).finally(() => clearTimeout(timer));
+}
+
+/** How long the arrival card waits for "I'm here" to be sent before it gives up and clears. */
+export const ARRIVAL_SEND_LIMIT_MS = 15_000;
+
+/**
+ * `work`, or a throw when it takes longer than `ms` (only the arrival card's send uses this; the socket itself is
+ * untouched). The wording is developer-shaped on purpose, so the screens show their own message. A late success
+ * after the throw is harmless: the app sets its local state when the send returns, and the server accepts the
+ * same arrived/start again.
+ */
+export function sendWithin<T>(work: Promise<T>, ms: number = ARRIVAL_SEND_LIMIT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Arrival send gave up: websocket did not answer')), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}

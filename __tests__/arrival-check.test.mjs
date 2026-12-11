@@ -254,15 +254,14 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.doesNotMatch(w, /<Modal/);
   assert.ok(w.includes('paddingBottom: theme.spacing.xl + insets.bottom'));
   assert.match(w, /BackHandler\.addEventListener\('hardwareBackPress', \(\) => \{\s*if \(!locked\) onGo\(\);\s*return true;/);
-  assert.ok(w.includes('AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked))'));
+  assert.ok(w.includes('AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked))'));  // iOS only now
   assert.ok(w.includes("loading={answered === 'here'} loadingTitle=\"Sending…\""));
   assert.ok(w.includes('<AppButton title="Go to pickup" onPress={onGo} disabled={locked} />'));
   assert.ok(w.includes('title="I\'m here"') || w.includes("title=\"I'm here\""));
   assert.ok(src('lib/use-arrival-guard.tsx').includes('setAnswered(choice)'));
-  assert.match(src('lib/location.tsx'), /within\(Location\.getForegroundPermissionsAsync\(\), null\)/);
-  assert.match(src('lib/location.tsx'), /within\(Location\.hasServicesEnabledAsync\(\), true\)/);
+  assert.match(src('lib/location.tsx'), /within\(Location\.getForegroundPermissionsAsync\(\), null, 2_000\)/);
+  assert.match(src('lib/location.tsx'), /within\(Location\.hasServicesEnabledAsync\(\), true, 2_000\)/);
   assert.doesNotMatch(src('lib/arrival-check.ts'), /\n[ \t]+\n/);
-  assert.match(w, /accessibilityLiveRegion="assertive"/);
   assert.match(w, /no-hide-descendants/);
   const guard = src('lib/use-arrival-guard.tsx');
   assert.match(guard, /if \(!focused\) answerRef\.current\?\.\('go'\)/);
@@ -329,4 +328,42 @@ test('non-finite fix coordinates are no fix', async () => {
     assert.deepEqual(r.sent, [{ none: 'error' }]);
     assert.equal(r.asked.length, 0);
   }
+});
+
+// ---- round 6: time limits ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+test('within: fast value, slow gives fallback, failure gives fallback, timer cleared', async () => {
+  assert.equal(await A.within(Promise.resolve(7), 0, 50), 7);
+  assert.equal(await A.within(sleep(200).then(() => 7), 0, 20), 0);
+  assert.equal(await A.within(Promise.reject(new Error('x')), 5, 50), 5);
+  // a fast one must not leave a pending timer (the test process would hang otherwise; checked by the suite ending)
+  const t0 = Date.now();
+  await A.within(Promise.resolve(1), 0, 5_000);
+  assert.ok(Date.now() - t0 < 1_000);
+  const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+  const before = timers();
+  await A.within(Promise.resolve(1), 0, 5_000);
+  await A.sendWithin(Promise.resolve(1), 5_000);
+  assert.equal(timers(), before, 'no timer left running');
+});
+test('sendWithin: value passes, slow throws a developer-shaped error, failure passes through', async () => {
+  assert.equal(await A.sendWithin(Promise.resolve('ok'), 50), 'ok');
+  await assert.rejects(A.sendWithin(sleep(200), 20), /websocket/);
+  await assert.rejects(A.sendWithin(Promise.reject(new Error('boom')), 50), /boom/);
+  assert.equal(A.ARRIVAL_SEND_LIMIT_MS, 15_000);
+});
+test('wiring: guard wraps send, stable handlers, a11y focus, no live region, button state, location uses within', () => {
+  const g = src('lib/use-arrival-guard.tsx');
+  assert.match(g, /send: \(geo\) => sendWithin\(send\(geo\)\)/);
+  assert.match(g, /const onGo = useCallback/);
+  assert.match(g, /const onHere = useCallback/);
+  const w = src('components/ArrivalWarning.tsx');
+  assert.match(w, /setAccessibilityFocus\(node\)/);
+  assert.match(w, /clearTimeout\(timer\)/);
+  assert.doesNotMatch(w, /accessibilityLiveRegion/);
+  assert.match(w, /Platform\.OS === 'ios'\) AccessibilityInfo\.announceForAccessibility/);
+  assert.match(src('components/app-button.tsx'), /accessibilityState=\{\{ disabled: !!isDisabled, busy: !!loading \}\}/);
+  const l = src('lib/location.tsx');
+  assert.match(l, /within\(Location\.getLastKnownPositionAsync\(\{ maxAge \}\), null, 3_000\)/);
+  assert.doesNotMatch(l, /setTimeout\(\(\) => resolve\((null|fallback)\)/);
 });
