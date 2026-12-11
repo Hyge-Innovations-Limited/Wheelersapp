@@ -1415,9 +1415,12 @@ export function reduceDriverSession(
     const pendingBids = { ...prev.pendingBids };
     if (cancelledRideId) delete pendingBids[cancelledRideId];
 
+    // A cancel for another ride must not change the status of a trip still on screen.
+    const tripStillOn = !cancelledCurrentRide && !!prev.currentRide;
+
     return {
       ...prev,
-      status: offers.length > 0 ? 'offered' : 'online',
+      status: tripStillOn ? prev.status : offers.length > 0 ? 'offered' : 'online',
       offers,
       missedOffers: missedAfterCancel,
       currentOffer:

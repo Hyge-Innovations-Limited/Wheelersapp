@@ -634,3 +634,51 @@ test('chime: only for a named rider change, once, and not on a redelivery after 
   const s1 = reduceDriverSession(onTrip(), 'ride:route:updated', p, NOW);
   assert.equal(reduceDriverSession(s1, 'ride:route:updated', p, NOW), s1);
 });
+
+// A cancel for another rider's request must not take a driver off their trip.
+function tripWithQueuedOffers(status) {
+  let s = reduceDriverSession(bidSent('ride-1'), 'ride:matched', { rideId: 'ride-1', riderId: 'rider-1' }, NOW);
+  s = reduceDriverSession(s, 'ride:offer', offerPayload('ride-2'), NOW);
+  s = reduceDriverSession(s, 'ride:offer', offerPayload('ride-3'), NOW);
+  return { ...s, status };
+}
+
+for (const status of ['navigating', 'arrived', 'active']) {
+  test(`mid-trip (${status}): a cancel for another ride keeps the trip status and trip`, () => {
+    const before = tripWithQueuedOffers(status);
+    for (const type of ['ride:cancelled', 'ride:cancel:accepted']) {
+      const s = reduceDriverSession(before, type, { rideId: 'ride-2' }, NOW);
+      assert.equal(s.status, status);
+      assert.equal(s.currentRide.rideId, 'ride-1');
+      assert.deepEqual(s.offers.map((o) => o.rideId), ['ride-3']);
+      assert.equal(s.pendingBids['ride-2'], undefined);
+    }
+  });
+}
+
+test('mid-trip: cancelling the other ride that was the current offer moves currentOffer on', () => {
+  const before = tripWithQueuedOffers('active');
+  const [first, second] = before.offers;
+  const s = reduceDriverSession({ ...before, currentOffer: first }, 'ride:cancelled', { rideId: first.rideId }, NOW);
+  assert.equal(s.status, 'active');
+  assert.equal(s.currentOffer?.rideId, second.rideId);
+});
+
+test('a cancel for the current ride still clears the trip', () => {
+  const before = tripWithQueuedOffers('active');
+  const s = reduceDriverSession(before, 'ride:cancelled', { rideId: 'ride-1' }, NOW);
+  assert.equal(s.currentRide, null);
+  assert.equal(s.status, 'offered');
+  const none = reduceDriverSession(before, 'ride:cancelled', {}, NOW);
+  assert.equal(none.currentRide, null);
+});
+
+test('no trip, offers queued: a cancel for one offer leaves the rest and the status', () => {
+  let s = reduceDriverSession(online(), 'ride:offer', offerPayload('ride-2'), NOW);
+  s = reduceDriverSession(s, 'ride:offer', offerPayload('ride-3'), NOW);
+  s = reduceDriverSession(s, 'ride:cancelled', { rideId: 'ride-2' }, NOW);
+  assert.equal(s.status, 'offered');
+  assert.deepEqual(s.offers.map((o) => o.rideId), ['ride-3']);
+  s = reduceDriverSession(s, 'ride:cancelled', { rideId: 'ride-3' }, NOW);
+  assert.equal(s.status, 'online');
+});
