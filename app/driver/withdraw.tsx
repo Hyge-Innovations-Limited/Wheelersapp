@@ -640,9 +640,19 @@ export default function DriverWithdrawScreen() {
                 keyboardDismissMode="on-drag"
                 nestedScrollEnabled
                 ListEmptyComponent={
-                  <AppText variant="body" color={theme.colors.muted} style={{ textAlign: 'center', marginTop: 30 }}>
-                    No banks found
-                  </AppText>
+                  // Nothing kept and the fetch failed (offline on the first open): say so and let them try again.
+                  bankList.error && banks.length === 0 ? (
+                    <View style={{ alignItems: 'center', gap: 10, marginTop: 30 }}>
+                      <AppText variant="body" color={theme.colors.muted}>{"Couldn't load banks"}</AppText>
+                      <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void bankList.refresh()}>
+                        <AppText variant="label" color={theme.colors.orange}>Try again</AppText>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <AppText variant="body" color={theme.colors.muted} style={{ textAlign: 'center', marginTop: 30 }}>
+                      No banks found
+                    </AppText>
+                  )
                 }
                 renderSectionHeader={({ section }) =>
                   section.title ? (

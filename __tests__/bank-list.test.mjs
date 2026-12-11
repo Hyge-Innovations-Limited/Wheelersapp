@@ -60,3 +60,14 @@ test('the Withdraw screen loads the whole list once and shows each bank\'s mark'
   assert.match(screen, /<BankMark code=\{bank\.code\} name=\{bank\.name\} \/>/);
   assert.match(screen, /<BankMark code=\{selectedWithdrawBank\.code\} name=\{selectedWithdrawBank\.name\} \/>/);
 });
+
+test('the driver Withdraw screen loads the whole list too, shows marks, and can retry', () => {
+  const screen = readFileSync(join(projectRoot, 'app/driver/withdraw.tsx'), 'utf8');
+  assert.match(screen, /getWithdrawalBankNetworks\(\{ accessToken, country: 'NG', limit: 1000 \}\)/);
+  // A new key: phones still holding the old list of 20 fetch again.
+  assert.match(screen, /key: 'banks:all'/);
+  assert.match(screen, /bankSections\(banks\)/);
+  assert.match(screen, /searchBanks\(banks, bankQuery\)/);
+  assert.match(screen, /<BankMark code=\{item\.code\} name=\{item\.name\} size=\{36\} \/>/);
+  assert.match(screen, /onPress=\{\(\) => void bankList\.refresh\(\)\}/);
+});
