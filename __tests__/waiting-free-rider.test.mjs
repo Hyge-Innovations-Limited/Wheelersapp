@@ -54,6 +54,8 @@ test('the card: no gate, no deal sheet, no fee, no note', () => {
   assert.match(c, /Free waiting<\/RText>/);
   assert.match(c, />Waiting time<\/RText>/);
   assert.match(c, /minutesSeconds\(clock\.waitedSeconds\)/);
+  assert.match(c, /deal \? deal\.baseFreeSeconds : waiting\.freeSeconds/, 'the free total is the base free seconds of the deal');
+  assert.doesNotMatch(c, /accessibilityLiveRegion/, 'the ticking card is not a live region');
   assert.match(c, /export function WaitingLine/);
 });
 

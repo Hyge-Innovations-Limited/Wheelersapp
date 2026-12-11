@@ -82,7 +82,6 @@ export function WaitingCard({ waiting }: { waiting: WaitingInfo }) {
   return (
     <View
       accessibilityLabel={`Waiting time ${minutesSeconds(clock.waitedSeconds)}`}
-      accessibilityLiveRegion="polite"
       accessible
       style={styles.card}>
       <View style={styles.top}>
@@ -242,26 +241,42 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   top: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   labelRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   label: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
   figure: { fontSize: 21, lineHeight: 24, fontVariant: ["tabular-nums"] },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   note: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, fontVariant: ["tabular-nums"] },
   bar: { height: 6, borderRadius: 999, backgroundColor: colors.tint, overflow: "hidden" },
   fill: { height: "100%", borderRadius: 999, backgroundColor: colors.ink },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.orange },
   line: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: radius.md, backgroundColor: colors.tint },
   lineText: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 19 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   act: { alignSelf: "flex-start", marginTop: 2 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   backdrop: { flex: 1, backgroundColor: "rgba(13,13,13,0.5)", justifyContent: "flex-end" },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   sheet: { backgroundColor: colors.cream, borderTopLeftRadius: rider.radius.sheet, borderTopRightRadius: rider.radius.sheet, paddingHorizontal: rider.gutter, paddingTop: 12, gap: 14 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   grab: { alignSelf: "center", width: 40, height: 5, borderRadius: 999, backgroundColor: "#B8AE9E", marginBottom: 4 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   sub: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22, marginTop: -6 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   caps: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 17, letterSpacing: 0.5 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   rates: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   rate: { width: "23%", flexGrow: 1, height: 48, borderRadius: radius.md, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   rateOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   rateText: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, fontVariant: ["tabular-nums"] },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   pressed: { opacity: 0.72 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   cancel: { alignSelf: "center", minHeight: 44, justifyContent: "center", paddingHorizontal: 16 },
+  // WAITING_PRICE off (Timi, 11 Dec 2026): used only by the commented-out code.
   cancelText: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20 },
 });
