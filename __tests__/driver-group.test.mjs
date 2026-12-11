@@ -156,3 +156,15 @@ test('Go on without a rider who agreed a waiting price: only after 10 agreed min
   const odd = G.parseDriverGroup({ seats: [seat('A', 'Ada', 'SOMETHING_NEW'), seat('B', 'Chika', 'DRIVER_ASSIGNED')], stops });
   assert.equal(G.nextGroupStop(odd).seat.riderName, 'Chika');
 });
+
+test('a group seat\'s ride:cancel:accepted keeps the trip status and the trip; a TRIP cancel still ends it', () => {
+  const base = applyActiveRideSnapshot(defaultDriverSession, snapshot('IN_PROGRESS', [seat('A', 'Ada', 'IN_PROGRESS'), seat('B', 'Chika', 'DRIVER_ASSIGNED')]));
+  assert.equal(base.status, 'active');
+  for (const type of ['ride:cancel:accepted', 'ride:cancelled']) {
+    const s = step(base, type, { rideId: 'B' });
+    assert.equal(s.status, 'active', type);
+    assert.equal(s.currentRide.rideId, 'TRIP', type);
+  }
+  const ended = step(base, 'ride:cancelled', { rideId: 'TRIP' });
+  assert.deepEqual([ended.status, ended.currentRide], ['online', null]);
+});

@@ -682,3 +682,27 @@ test('no trip, offers queued: a cancel for one offer leaves the rest and the sta
   s = reduceDriverSession(s, 'ride:cancelled', { rideId: 'ride-3' }, NOW);
   assert.equal(s.status, 'online');
 });
+
+test('payout showing (completed): a cancel for another ride keeps completed and the trip', () => {
+  let s = reduceDriverSession(bidSent('ride-1'), 'ride:matched', { rideId: 'ride-1', riderId: 'rider-1' }, NOW);
+  s = reduceDriverSession(s, 'ride:end:accepted', { rideId: 'ride-1', fareNgn: 6000, distanceKm: 17.4 }, NOW);
+  assert.equal(s.status, 'completed');
+  for (const type of ['ride:cancelled', 'ride:cancel:accepted']) {
+    const after = reduceDriverSession(s, type, { rideId: 'ride-9' }, NOW);
+    assert.equal(after.status, 'completed');
+    assert.equal(after.currentRide.rideId, 'ride-1');
+    assert.equal(after.currentRide.completedFareNgn, 6000);
+  }
+});
+
+test('mid-trip: a cancel for another ride deletes that ride\'s real pending bid and keeps the trip', () => {
+  let s = reduceDriverSession(bidSent('ride-1'), 'ride:matched', { rideId: 'ride-1', riderId: 'rider-1' }, NOW);
+  s = reduceDriverSession(s, 'ride:offer', offerPayload('ride-2'), NOW);
+  s = recordBid(s, s.offers.find((o) => o.rideId === 'ride-2'), 6000, new Date(NOW).toISOString());
+  s = { ...s, status: 'active' };
+  assert.ok(s.pendingBids['ride-2'], 'setup: ride-2 has a real pending bid');
+  const after = reduceDriverSession(s, 'ride:cancelled', { rideId: 'ride-2' }, NOW);
+  assert.equal(after.pendingBids['ride-2'], undefined, 'the bid is deleted');
+  assert.equal(after.status, 'active');
+  assert.equal(after.currentRide.rideId, 'ride-1');
+});
