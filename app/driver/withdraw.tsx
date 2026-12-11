@@ -643,7 +643,7 @@ export default function DriverWithdrawScreen() {
                   // Nothing kept and the fetch failed (offline on the first open): say so and let them try again.
                   bankList.error && banks.length === 0 ? (
                     <View style={{ alignItems: 'center', gap: 10, marginTop: 30 }}>
-                      <AppText variant="body" color={theme.colors.muted}>{"Couldn't load banks"}</AppText>
+                      <AppText variant="body" color={isDark ? theme.colors.mutedLight : theme.colors.muted}>{"Couldn't load banks"}</AppText>
                       <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void bankList.refresh()}>
                         <AppText variant="label" color={theme.colors.orange}>Try again</AppText>
                       </Pressable>
@@ -657,7 +657,7 @@ export default function DriverWithdrawScreen() {
                 renderSectionHeader={({ section }) =>
                   section.title ? (
                     <View style={[styles.bankSection, isDark && { backgroundColor: theme.colors.black }]}>
-                      <AppText variant="label" color={theme.colors.muted} accessibilityRole="header">
+                      <AppText variant="label" color={isDark ? theme.colors.mutedLight : theme.colors.muted} accessibilityRole="header">
                         {section.title}
                       </AppText>
                     </View>
