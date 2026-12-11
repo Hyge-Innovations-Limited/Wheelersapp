@@ -176,14 +176,21 @@ export default function DriverGroupTripScreen() {
     }
     void run(async () => {
       try {
-        startGeoRef.current = undefined;
-        const sent = await arrival.check(seatPickup(group, seat.rideId), async (geo) => {
-          startGeoRef.current = geo;
-          // With a code, nothing is sent yet: the code sheet sends it.
-          if (seat.tripCodeRequired) return;
-          await groupSeat('start', seat.rideId, undefined, { geo });
-        });
-        if (sent && seat.tripCodeRequired) setCodeFor(seat);
+        const sent = await arrival.check(
+          seatPickup(group, seat.rideId),
+          async (geo) => {
+            startGeoRef.current = geo;
+            // With a code, nothing is sent yet: the code sheet sends it.
+            if (seat.tripCodeRequired) return;
+            await groupSeat('start', seat.rideId, undefined, { geo });
+          },
+          () => { startGeoRef.current = undefined; },
+        );
+        if (sent && seat.tripCodeRequired) {
+          // After the warning has closed: two modals at once do not show on iOS.
+          await arrival.closed();
+          setCodeFor(seat);
+        }
       } catch (err) {
         setStartingAnyway(false);
         throw err;

@@ -102,14 +102,21 @@ export default function DriverArrivedScreen() {
   const handleStartTrip = async () => {
     // The rider's 4-digit trip code first, when this trip has one.
     try {
-      startGeoRef.current = undefined;
-      const sent = await arrival.check(ride.pickup, async (geo) => {
-        startGeoRef.current = geo;
-        // With a code, nothing is sent yet: the code sheet sends it.
-        if (ride.tripCodeRequired) return;
-        await startTrip(ride.rideId, undefined, { geo });
-      });
-      if (sent && ride.tripCodeRequired) setCodeSheetOpen(true);
+      const sent = await arrival.check(
+        ride.pickup,
+        async (geo) => {
+          startGeoRef.current = geo;
+          // With a code, nothing is sent yet: the code sheet sends it.
+          if (ride.tripCodeRequired) return;
+          await startTrip(ride.rideId, undefined, { geo });
+        },
+        () => { startGeoRef.current = undefined; },
+      );
+      if (sent && ride.tripCodeRequired) {
+        // After the warning has closed: two modals at once do not show on iOS.
+        await arrival.closed();
+        setCodeSheetOpen(true);
+      }
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
     }
@@ -243,7 +250,7 @@ export default function DriverArrivedScreen() {
       {/* The waiting price: the rider's offer to accept or counter (nothing charged until agreed). */}
       <DriverWaitingDeal nowMs={nowMs} onAnswer={answerWaiting} waiting={waitInfo} />
 
-      <AppButton title="Start trip" onPress={handleStartTrip} />
+      <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || startingAnyway} />
       <TripCodeSheet
         visible={codeSheetOpen}
         rideId={ride.rideId}

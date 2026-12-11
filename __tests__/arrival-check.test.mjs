@@ -169,8 +169,50 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.ok(nav.indexOf("faceDue") < nav.indexOf('arrival.check'));
   assert.match(nav, /if \(faceDue\) \{\s*router\.push\('\/driver\/face-check' as Href\);\s*return;\s*\}/);
   const arr = src('app/driver/arrived.tsx');
-  assert.match(arr, /arrival\.check\(ride\.pickup/);
-  assert.match(arr, /geo: startGeoRef\.current/);
+  assert.match(arr, /arrival\.check\(\s*ride\.pickup/);
+  assert.ok(arr.includes('onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}'));
+  assert.ok(arr.includes('await startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current });'));
+  assert.match(arr, /loading=\{arrival\.checking \|\| startingAnyway\}/);
+  assert.match(nav, /loading=\{arrival\.checking\}/);
+  assert.equal((arr.match(/await arrival\.closed\(\)/g) ?? []).length, 1);
+  assert.equal((src('app/driver/group-trip.tsx').match(/await arrival\.closed\(\)/g) ?? []).length, 1);
+  assert.ok(src('app/driver/group-trip.tsx').includes('{ geo: startGeoRef.current })'));
+  const w = src('components/ArrivalWarning.tsx');
+  assert.match(arr, /\(\) => \{ startGeoRef\.current = undefined; \}/);
+  assert.doesNotMatch(arr, /startGeoRef\.current = undefined;\n\s*const sent/);
+  assert.match(w, /accessibilityViewIsModal/);
+  assert.match(w, /accessibilityRole="header"/);
+  assert.match(w, /accessible=\{false\} importantForAccessibility="no"/);
+  assert.match(w, /onDismiss=\{onDismiss\}/);
+  assert.match(src('lib/use-arrival-guard.tsx'), /CLOSE_FALLBACK_MS/);
   const grp = src('app/driver/group-trip.tsx');
   assert.equal((grp.match(/seatPickup\(group/g) ?? []).length, 2);
+});
+
+test('fake GPS words: mocked at 0 m says so; far says the distance', async () => {
+  assert.equal(A.warningText(0, true), 'Your GPS looks fake.');
+  assert.equal(A.warningText(300, false), "You're 300 m from the pickup.");
+  const asked = [];
+  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(0, { mocked: true }), send: async () => {}, ask: async (d, m) => { asked.push([Math.round(d), m]); return 'go'; } });
+  assert.deepEqual(asked, [[0, true]]);
+  const far = [];
+  await A.runArrivalCheck({ pickup: PICKUP, readFix: async () => fixAt(300), send: async () => {}, ask: async (d, m) => { far.push(m); return 'go'; } });
+  assert.deepEqual(far, [false]);
+});
+
+test('a pickup at 0,0 (or not a number) is no pickup: no warning, no fields', async () => {
+  for (const bad of [{ lat: 0, lng: 0 }, { lat: NaN, lng: 3 }, { lat: 6, lng: Infinity }]) {
+    const r = await run(fixAt(5000), 'go', bad);
+    assert.deepEqual(r.sent, [undefined]);
+    assert.equal(r.asked.length, 0);
+  }
+  // a real pickup with one zero coordinate is still a pickup
+  assert.equal((await run(fixAt(5000), 'go', { lat: 0, lng: 3.35 })).asked.length, 1);
+});
+
+test('NaN or Infinity accuracy counts as 0 in the threshold', () => {
+  assert.equal(A.needsWarning(101, NaN, false), true);
+  assert.equal(A.needsWarning(101, Infinity, false), true);
+  assert.equal(A.needsWarning(100, NaN, false), false);
+  assert.equal(A.needsWarning(120, 20, false), false);
 });

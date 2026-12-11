@@ -44,7 +44,8 @@ export function distanceMetres(a: Point, b: Point): number {
 /** Past the radius (plus accuracy, at most +30 m), or flagged fake: the driver is asked first. */
 export function needsWarning(distanceM: number, accuracyM: number | null, mocked: boolean): boolean {
   if (mocked) return true;
-  const slack = Math.min(Math.max(accuracyM ?? 0, 0), ACCURACY_CAP_M);
+  const accuracy = typeof accuracyM === 'number' && Number.isFinite(accuracyM) ? accuracyM : 0;
+  const slack = Math.min(Math.max(accuracy, 0), ACCURACY_CAP_M);
   return distanceM > ARRIVAL_RADIUS_M + slack;
 }
 
@@ -56,7 +57,8 @@ export function formatDistance(metres: number): string {
   return `${(rounded / 1000).toFixed(1)} km`;
 }
 
-export function warningText(distanceM: number): string {
+export function warningText(distanceM: number, mocked = false): string {
+  if (mocked) return 'Your GPS looks fake.';
   return `You're ${formatDistance(distanceM)} from the pickup.`;
 }
 
@@ -98,6 +100,11 @@ export async function readArrivalFix(deps: {
   return last && now() - last.at <= maxAgeMs ? last : null;
 }
 
+/** A real pickup: finite, and not 0,0 (backfilled bids have no point). */
+function hasPickup(p: Point | null | undefined): p is Point {
+  return Boolean(p) && Number.isFinite(p!.lat) && Number.isFinite(p!.lng) && !(p!.lat === 0 && p!.lng === 0);
+}
+
 export type ArrivalChoice = 'go' | 'here';
 
 /**
@@ -110,19 +117,20 @@ export async function runArrivalCheck(args: {
   readFix: () => Promise<ArrivalFix | null>;
   send: (geo?: ArrivalGeo) => Promise<void>;
   /** Shows the warning; resolves with the driver's choice. */
-  ask: (distanceM: number) => Promise<ArrivalChoice>;
+  ask: (distanceM: number, mocked: boolean) => Promise<ArrivalChoice>;
 }): Promise<boolean> {
-  const fix = args.pickup ? await args.readFix().catch(() => null) : null;
-  if (!fix || !args.pickup) {
+  const pickup = hasPickup(args.pickup) ? args.pickup : null;
+  const fix = pickup ? await args.readFix().catch(() => null) : null;
+  if (!fix || !pickup) {
     await args.send();
     return true;
   }
-  const distanceM = distanceMetres(fix, args.pickup);
+  const distanceM = distanceMetres(fix, pickup);
   if (!needsWarning(distanceM, fix.accuracyM, fix.mocked)) {
     await args.send(geoFromFix(fix, false));
     return true;
   }
-  const choice = await args.ask(distanceM);
+  const choice = await args.ask(distanceM, fix.mocked);
   if (choice === 'go') return false;
   await args.send(geoFromFix(fix, true));
   return true;
