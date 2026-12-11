@@ -45,6 +45,13 @@ export function useArrivalGuard(): {
   const sentRef = useRef<Map<string, Promise<void>>>(new Map());
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const answerRef = useRef<((choice: ArrivalChoice) => void) | null>(null);
 
   const check = useCallback(
@@ -63,8 +70,8 @@ export function useArrivalGuard(): {
             stillCurrent: options?.stillCurrent,
             onStale: options?.onStale,
             ask: (metres, mocked) =>
-              // A screen not in front never shows the card: it is "Go to pickup" at once.
-              !focusedRef.current
+              // A screen not in front (or gone) never shows the card: it is "Go to pickup" at once.
+              !focusedRef.current || !mountedRef.current
                 ? Promise.resolve<ArrivalChoice>('go')
                 : new Promise<ArrivalChoice>((resolve) => {
                 answerRef.current = resolve;

@@ -224,7 +224,7 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   const arr = src('app/driver/arrived.tsx');
   assert.match(arr, /arrival\.check\(\s*ride\.pickup,\s*async \(geo\) => \{/);
   assert.ok(arr.includes('onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}'));
-  assert.ok(arr.includes('await sendWithin(startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current }));'));
+  assert.ok(arr.includes('() => startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current })));'));
   assert.match(arr, /loading=\{arrival\.checking \|\| starting\}/);
   assert.match(nav, /loading=\{arrival\.checking\}/);
   assert.doesNotMatch(arr + src('app/driver/group-trip.tsx') + src('lib/use-arrival-guard.tsx'), /arrival\.closed|waitForWarningClosed|codeSheetKey|codeKey/);
@@ -236,10 +236,11 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.doesNotMatch(g2, /startGeoRef\.current = /);
   assert.match(g2, /seatPickup\(group, seat\.rideId\),\s*async \(geo\) => \{/);
   assert.ok(g2.includes('groupSeat(\'start\', codeFor.rideId, code || undefined, { geo: startGeoRef.current[codeFor.rideId] })'));
-  assert.equal((g2.match(/loadingTitle=\{checking \? 'Checking…' : undefined\}/g) ?? []).length, 2);
+  assert.equal((g2.match(/loadingTitle=\{checking \? 'Checking…' : undefined\}/g) ?? []).length, 1);
+  assert.equal((g2.match(/loadingTitle=\{checking \? 'Checking…' : 'Starting…'\}/g) ?? []).length, 1);
   assert.match(g2, /checking=\{arrival\.checking\}/);
   assert.ok(src('app/driver/navigation.tsx').includes('loadingTitle="Checking…"'));
-  assert.ok(arr.includes('loadingTitle="Checking…"'));
+  assert.ok(arr.includes('loadingTitle="Starting…"'));
   assert.ok(src('components/app-button.tsx').includes("loading ? (loadingTitle ?? 'Submitting…') : title"));
   assert.match(arr, /if \(startingRef\.current\) return;\s*\n[^\n]*\n\s*startingRef\.current = true;/);
   assert.ok(nav.includes('stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId)'));
@@ -456,7 +457,7 @@ test('L4: a fresh fix with NaN coordinates does not win; the last-known fix is u
 test('wiring round 9: L1 geo stored first, M2 unfocused never shows, H1 Start trip never locks on startingAnyway', () => {
   const g = src('lib/use-arrival-guard.tsx');
   assert.ok(g.indexOf('options?.onGeo?.(geo)') > -1 && g.indexOf('options?.onGeo?.(geo)') < g.indexOf('sendOnce(sentRef.current'));
-  assert.match(g, /!focusedRef\.current\s*\?\s*Promise\.resolve<ArrivalChoice>\('go'\)/);
+  assert.match(g, /!focusedRef\.current \|\| !mountedRef\.current\s*\?\s*Promise\.resolve<ArrivalChoice>\('go'\)/);
   assert.match(g, /onStale: options\?\.onStale/);
   const w = src('components/ArrivalWarning.tsx');
   assert.match(w, /if \(!shown \|\| !focused\) return;/);
@@ -468,20 +469,67 @@ test('wiring round 9: L1 geo stored first, M2 unfocused never shows, H1 Start tr
     assert.doesNotMatch(t, /live\.status === 'navigating' \|\| live\.status === 'arrived'/, f);
   }
   for (const f of ['app/driver/arrived.tsx', 'app/driver/navigation.tsx']) {
-    assert.match(src(f), /onStale: \(\) => \{\s*Alert\.alert\(RIDE_CHANGED_MESSAGE\);\s*void syncActiveRide\(\);/, f);
+    assert.match(src(f), /onStale: \(\) => \{\s*if \(soloStaleIsSilent\([^\n]*\) return;\s*Alert\.alert\(RIDE_CHANGED_MESSAGE\);\s*void syncActiveRide\(\);/, f);
   }
   const a = src('app/driver/arrived.tsx');
   assert.match(a, /onGeo: \(geo\) => \{ startGeoRef\.current = geo; \}/);
-  assert.match(a, /loading=\{arrival\.checking \|\| starting\} loadingTitle="Checking…"/);
+  assert.match(a, /loading=\{arrival\.checking \|\| starting\} loadingTitle="Starting…"/);
   assert.match(a, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
   assert.match(a, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
-  assert.match(a, /await sendWithin\(startTrip\(ride\.rideId, undefined, \{ startAnyway: true/);
+  assert.match(a, /await sendWithin\(sendOnce\(anywayPendingRef\.current, `anyway:\$\{ride\.rideId\}`, \(\) => startTrip\(ride\.rideId, undefined, \{ startAnyway: true/);
   assert.match(a, /result\.kind === 'refused'\) endAnyway\(\)/);
   assert.match(a, /result\.kind === 'started'\) \{\s*setUnpaid\(null\);\s*endAnyway\(\)/);
   const gt = src('app/driver/group-trip.tsx');
   assert.match(gt, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
   assert.match(gt, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
-  assert.match(gt, /await sendWithin\(groupSeat\('start'/);
+  assert.match(gt, /await sendWithin\(sendOnce\(anywayPendingRef\.current, `anyway:\$\{seat\.rideId\}`, \(\) => groupSeat\('start'/);
   assert.match(gt, /onGeo: \(geo\) => \{ startGeoRef\.current\[seat\.rideId\] = geo; \}/);
   assert.match(gt, /onStale: seatChanged/);
+});
+
+// ---- round 10
+test('polish: the stale message words', () => {
+  assert.equal(A.RIDE_CHANGED_MESSAGE, 'Ride changed. Check your screen.');
+});
+test('polish: staleIsSilent / soloStaleIsSilent stay quiet when the ride moved on by itself', () => {
+  // start: silent once on the trip, completed, cancelled or gone; not silent while still waiting
+  for (const st of ['active', 'completed', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']) assert.equal(A.staleIsSilent('start', true, st), true, st);
+  for (const st of ['arrived', 'navigating', 'offered', 'ARRIVED', 'DRIVER_EN_ROUTE', undefined]) assert.equal(A.staleIsSilent('start', true, st), false, String(st));
+  // arrive: silent once arrived or later
+  for (const st of ['arrived', 'active', 'completed', 'ARRIVED', 'IN_PROGRESS', 'CANCELLED']) assert.equal(A.staleIsSilent('arrive', true, st), true, st);
+  for (const st of ['navigating', 'offered', 'online', 'DRIVER_EN_ROUTE']) assert.equal(A.staleIsSilent('arrive', true, st), false, st);
+  // no ride: silent
+  assert.equal(A.staleIsSilent('arrive', false, 'navigating'), true);
+  const live = (rideId, status) => ({ currentRide: rideId ? { rideId } : null, status });
+  assert.equal(A.soloStaleIsSilent('start', live(null, 'online'), 'r1'), true);
+  assert.equal(A.soloStaleIsSilent('start', live('r1', 'active'), 'r1'), true);
+  assert.equal(A.soloStaleIsSilent('arrive', live('r1', 'arrived'), 'r1'), true);
+  assert.equal(A.soloStaleIsSilent('arrive', live('r2', 'navigating'), 'r1'), false, 'another ride is told');
+  assert.equal(A.soloStaleIsSilent('arrive', live('r2', 'active'), 'r1'), false, 'another ride is told');
+  assert.equal(A.soloStaleIsSilent('arrive', live('r1', 'offered'), 'r1'), false);
+});
+test('polish: a slow Yes, start is one send: reused while pending, per ride/seat', () => {
+  const pending = new Map();
+  let calls = 0;
+  const hang = () => { calls++; return new Promise(() => {}); };
+  void A.sendOnce(pending, 'anyway:r1', hang);
+  void A.sendOnce(pending, 'anyway:r1', hang); // retap after the 15 s free
+  assert.equal(calls, 1);
+  void A.sendOnce(pending, 'anyway:r2', hang); // another seat
+  assert.equal(calls, 2);
+});
+test('polish wiring: screens use it, Starting words, mounted guard', () => {
+  const a = src('app/driver/arrived.tsx');
+  const gt = src('app/driver/group-trip.tsx');
+  assert.match(a, /sendOnce\(anywayPendingRef\.current, `anyway:\$\{ride\.rideId\}`/);
+  assert.match(gt, /sendOnce\(anywayPendingRef\.current, `anyway:\$\{seat\.rideId\}`/);
+  assert.match(a, /if \(soloStaleIsSilent\('start', sessionRef\.current, ride\.rideId\)\) return;/);
+  assert.match(src('app/driver/navigation.tsx'), /if \(soloStaleIsSilent\('arrive', sessionRef\.current, ride\.rideId\)\) return;/);
+  assert.match(gt, /staleIsSilent\(action, Boolean\(live\), seat\?\.status\)/);
+  assert.match(gt, /seatChanged\('start', seat\.rideId\)/);
+  assert.match(gt, /seatChanged\('arrive', next\.seat\.rideId\)/);
+  assert.match(gt, /loadingTitle=\{checking \? 'Checking…' : 'Starting…'\}/);
+  const g = src('lib/use-arrival-guard.tsx');
+  assert.match(g, /mountedRef\.current = false/);
+  assert.match(g, /!focusedRef\.current \|\| !mountedRef\.current/);
 });

@@ -15,7 +15,7 @@ import { TripCallButton } from '@/components/TripCallButton';
 import { TripChatButton } from '@/components/TripChatButton';
 import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
-import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, seatPickup, sendWithin, type ArrivalGeo } from '@/lib/arrival-check';
+import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, seatPickup, sendOnce, sendWithin, staleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
 import { TripCodeSheet } from '@/components/TripCodeSheet';
 import { TripProgressBar } from '@/components/TripProgressBar';
 import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
@@ -55,7 +55,10 @@ export default function DriverGroupTripScreen() {
     return Boolean(seat) && seat!.status !== 'COMPLETED' && seat!.status !== 'CANCELLED';
   };
   // A tap that found the seat gone or finished sends nothing: say so, and refresh from the server.
-  const seatChanged = () => {
+  const seatChanged = (action: 'arrive' | 'start', seatRideId: string) => () => {
+    const live = sessionRef.current.currentRide;
+    const seat = live?.group ? seatOf(live.group, seatRideId) : undefined;
+    if (staleIsSilent(action, Boolean(live), seat?.status)) return;
     Alert.alert(RIDE_CHANGED_MESSAGE);
     void syncActiveRide();
   };
@@ -69,6 +72,7 @@ export default function DriverGroupTripScreen() {
   // "Yes, start" sent and not answered yet (one tap, one start).
   const [startingAnyway, setStartingAnyway] = useState(false);
   // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
+  const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
   const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endAnyway = useCallback(() => {
     if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
@@ -193,7 +197,7 @@ export default function DriverGroupTripScreen() {
     if (options?.startAnyway) {
       void run(async () => {
         try {
-          await sendWithin(groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current[seat.rideId] }));
+          await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${seat.rideId}`, () => groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current[seat.rideId] })));
         } catch (err) {
           endAnyway();
           throw err;
@@ -211,7 +215,7 @@ export default function DriverGroupTripScreen() {
             if (seat.tripCodeRequired) return;
             await groupSeat('start', seat.rideId, undefined, { geo });
           },
-          { key: `start:${seat.rideId}`, onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }, onGeo: (geo) => { startGeoRef.current[seat.rideId] = geo; }, stillCurrent: seatStillOpen(seat.rideId), onStale: seatChanged },
+          { key: `start:${seat.rideId}`, onBegin: () => { startGeoRef.current[seat.rideId] = undefined; }, onGeo: (geo) => { startGeoRef.current[seat.rideId] = geo; }, stillCurrent: seatStillOpen(seat.rideId), onStale: seatChanged('start', seat.rideId) },
         );
         if (sent && seat.tripCodeRequired) setCodeFor(seat);
       } catch (err) {
@@ -263,7 +267,7 @@ export default function DriverGroupTripScreen() {
           chatMessages={chatMessages}
           sendChatMessage={sendChatMessage}
           onNavigate={() => navigateTo(next.stop)}
-          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo }), { key: `arrive:${next.seat.rideId}`, stillCurrent: seatStillOpen(next.seat.rideId), onStale: seatChanged }).then(() => undefined), 'Could not mark arrived. Try again.')}
+          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo }), { key: `arrive:${next.seat.rideId}`, stillCurrent: seatStillOpen(next.seat.rideId), onStale: seatChanged('arrive', next.seat.rideId) }).then(() => undefined), 'Could not mark arrived. Try again.')}
           onStart={() => start(next.seat)}
           onDrop={() => drop(next.stop, next.seat)}
           onSkip={() => skip(next.seat)}
@@ -404,7 +408,7 @@ function NextStop({
         </View>
       ) : action === 'code' ? (
         <>
-          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} loadingTitle={checking ? 'Checking…' : undefined} />
+          <AppButton title={`Start · ${seat.riderName}`} onPress={onStart} loading={busy} loadingTitle={checking ? 'Checking…' : 'Starting…'} />
           {canContinueWithout(seat, nowMs) ? (
             <AppButton title={`Go on without ${seat.riderName}`} variant="danger" onPress={onSkip} disabled={busy} />
           ) : null}

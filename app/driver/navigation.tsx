@@ -2,7 +2,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
-import { RIDE_CHANGED_MESSAGE, rideStillOpen } from '@/lib/arrival-check';
+import { RIDE_CHANGED_MESSAGE, rideStillOpen, soloStaleIsSilent } from '@/lib/arrival-check';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Marker, Polyline } from 'react-native-maps';
 import type MapView from 'react-native-maps';
@@ -182,6 +182,7 @@ export default function DriverNavigationScreen() {
         key: `arrive:${ride.rideId}`,
         stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId),
         onStale: () => {
+          if (soloStaleIsSilent('arrive', sessionRef.current, ride.rideId)) return;
           Alert.alert(RIDE_CHANGED_MESSAGE);
           void syncActiveRide();
         },

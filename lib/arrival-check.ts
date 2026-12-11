@@ -276,7 +276,31 @@ export function sendOnce(
 }
 
 /** What the driver is told when a tap found the ride changed (nothing is sent). */
-export const RIDE_CHANGED_MESSAGE = 'Ride changed. Try again.';
+export const RIDE_CHANGED_MESSAGE = 'Ride changed. Check your screen.';
+
+/**
+ * A stale tap stays silent when the ride moved on by itself: the ride is gone (the rider cancelled and was already
+ * told), or it is already past this step (start: on the trip; arrive: arrived or later). `status` is the driver's
+ * status for a solo ride, or the seat's status for a group seat (both spellings are understood).
+ */
+export function staleIsSilent(action: 'arrive' | 'start', rideOpen: boolean, status: string | undefined): boolean {
+  if (!rideOpen) return true;
+  const s = (status ?? '').toLowerCase();
+  if (s === 'cancelled') return true;
+  const past = action === 'start' ? ['active', 'in_progress', 'completed'] : ['arrived', 'active', 'in_progress', 'completed'];
+  return past.includes(s);
+}
+
+/** The same decision for a solo ride from the live session: another ride (not this one) is never silent. */
+export function soloStaleIsSilent(
+  action: 'arrive' | 'start',
+  live: { currentRide?: { rideId: string } | null; status: string },
+  rideId: string,
+): boolean {
+  if (!live.currentRide) return true;
+  if (live.currentRide.rideId !== rideId) return false;
+  return staleIsSilent(action, true, live.status);
+}
 
 /**
  * Is this still the ride the tap was for? Arrive and start only need the same ride, not finished and not already on

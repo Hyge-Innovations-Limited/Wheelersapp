@@ -24,7 +24,7 @@ import { DEFAULT_WAITING, minutesSeconds, waitingClock } from '@/lib/waiting';
 import { useResponsive } from '@/lib/responsive';
 import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
-import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, rideStillOpen, sendWithin, type ArrivalGeo } from '@/lib/arrival-check';
+import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, rideStillOpen, sendOnce, sendWithin, soloStaleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
 import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 
@@ -61,6 +61,7 @@ export default function DriverArrivedScreen() {
   const [startingAnyway, setStartingAnyway] = useState(false);
 
   // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
+  const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
   const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endAnyway = useCallback(() => {
     if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
@@ -139,6 +140,7 @@ export default function DriverArrivedScreen() {
           onGeo: (geo) => { startGeoRef.current = geo; },
           stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId),
           onStale: () => {
+            if (soloStaleIsSilent('start', sessionRef.current, ride.rideId)) return;
             Alert.alert(RIDE_CHANGED_MESSAGE);
             void syncActiveRide();
           },
@@ -198,7 +200,7 @@ export default function DriverArrivedScreen() {
     if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
     anywayTimerRef.current = setTimeout(endAnyway, ARRIVAL_SEND_LIMIT_MS);
     try {
-      await sendWithin(startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current }));
+      await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${ride.rideId}`, () => startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current })));
     } catch (err) {
       endAnyway();
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
@@ -284,7 +286,7 @@ export default function DriverArrivedScreen() {
       {/* The waiting price: the rider's offer to accept or counter (nothing charged until agreed). */}
       <DriverWaitingDeal nowMs={nowMs} onAnswer={answerWaiting} waiting={waitInfo} />
 
-      <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || starting} loadingTitle="Checking…" />
+      <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || starting} loadingTitle="Starting…" />
       <TripCodeSheet
         visible={codeSheetOpen}
         rideId={ride.rideId}
