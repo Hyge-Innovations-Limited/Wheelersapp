@@ -22,6 +22,8 @@ import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
 import { useDriverSession } from '@/lib/driver-session';
 import { DEFAULT_WAITING, minutesSeconds, waitingClock } from '@/lib/waiting';
 import { useResponsive } from '@/lib/responsive';
+import { useArrivalGuard } from '@/lib/use-arrival-guard';
+import type { ArrivalGeo } from '@/lib/arrival-check';
 import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 
@@ -34,6 +36,9 @@ export default function DriverArrivedScreen() {
   const router = useRouter();
   const { session, startTrip, cancelTrip, chatMessages, sendChatMessage, answerWaiting } = useDriverSession();
   const responsive = useResponsive();
+  const arrival = useArrivalGuard();
+  // Where the phone was when Start trip was tapped: kept while the trip code or the waiting question is answered.
+  const startGeoRef = useRef<ArrivalGeo | undefined>(undefined);
   const ride = session.currentRide;
   useGroupRideScreen(ride);
   // Only the screen in front moves the driver: one left underneath did too, so a second copy slid in over the trip.
@@ -96,12 +101,15 @@ export default function DriverArrivedScreen() {
 
   const handleStartTrip = async () => {
     // The rider's 4-digit trip code first, when this trip has one.
-    if (ride.tripCodeRequired) {
-      setCodeSheetOpen(true);
-      return;
-    }
     try {
-      await startTrip(ride.rideId);
+      startGeoRef.current = undefined;
+      const sent = await arrival.check(ride.pickup, async (geo) => {
+        startGeoRef.current = geo;
+        // With a code, nothing is sent yet: the code sheet sends it.
+        if (ride.tripCodeRequired) return;
+        await startTrip(ride.rideId, undefined, { geo });
+      });
+      if (sent && ride.tripCodeRequired) setCodeSheetOpen(true);
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
     }
@@ -149,7 +157,7 @@ export default function DriverArrivedScreen() {
   const startAnyway = async () => {
     setStartingAnyway(true);
     try {
-      await startTrip(ride.rideId, undefined, { startAnyway: true });
+      await startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current });
     } catch (err) {
       setStartingAnyway(false);
       Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
@@ -158,6 +166,7 @@ export default function DriverArrivedScreen() {
 
   return (
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
+      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.offWhite} />
 
       <View style={styles.headerSection}>
@@ -240,7 +249,7 @@ export default function DriverArrivedScreen() {
         rideId={ride.rideId}
         riderName={ride.riderName}
         onClose={() => setCodeSheetOpen(false)}
-        onSubmit={(code) => startTrip(ride.rideId, code || undefined)}
+        onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}
         onStarted={() => setCodeSheetOpen(false)}
       />
       <WaitingUnpaidSheet

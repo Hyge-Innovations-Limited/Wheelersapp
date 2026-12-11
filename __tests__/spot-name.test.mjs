@@ -48,6 +48,7 @@ const stubs = {
       reverseGeocodeAsync: async (spot) => { p.phoneAsked.push(spot); return [{ street: 'Ebun Street', district: 'Lagos Mainland', city: 'Lagos' }]; },
     };`,
   '@/lib/dev-mock-location': `module.exports = { isMockLocationAvailable: () => false, loadMockLocationPreset: async () => null, saveMockLocationPreset: async () => {}, devFallbackFor: () => null };`,
+  '@/lib/arrival-check': `module.exports = { readArrivalFix: async () => null };`,
   '@/components/BackgroundLocationDisclosure': `module.exports = { BackgroundLocationDisclosure: () => null };`,
   '@/lib/google-places': `const p = globalThis.__phone; module.exports = {
       isPlusCode: () => false,

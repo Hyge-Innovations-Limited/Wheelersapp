@@ -22,6 +22,7 @@ import { useDriverSession } from '@/lib/driver-session';
 import { faceScanDue } from '@/lib/driver-face-check';
 import { estimateEtaMinutes, haversineKm } from '@/lib/geo';
 import { useAppLocation } from '@/lib/location';
+import { useArrivalGuard } from '@/lib/use-arrival-guard';
 import { useCourseBearing, useLiveRoute } from '@/lib/use-live-route';
 import { useResponsive } from '@/lib/responsive';
 import { theme } from '@/theme';
@@ -37,6 +38,7 @@ export default function DriverNavigationScreen() {
   const router = useRouter();
   const { session, arriveAtPickup, cancelTrip, sendGps, chatMessages, sendChatMessage } = useDriverSession();
   const { currentLocation } = useAppLocation();
+  const arrival = useArrivalGuard();
   const responsive = useResponsive();
   const ride = session.currentRide;
   useGroupRideScreen(ride);
@@ -171,7 +173,7 @@ export default function DriverNavigationScreen() {
       return;
     }
     try {
-      await arriveAtPickup(ride.rideId);
+      await arrival.check(ride.pickup, (geo) => arriveAtPickup(ride.rideId, geo));
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not confirm arrival. Please try again.'));
     }
@@ -179,6 +181,7 @@ export default function DriverNavigationScreen() {
 
   return (
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
+      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.mapBase} />
       <View style={styles.mapWrap}>
         {/* Map takes a share of the screen rather than a fixed 280pt, so the

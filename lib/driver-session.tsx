@@ -24,6 +24,7 @@ import {
 } from '@/lib/api';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { parseWaiting } from '@/lib/waiting';
+import type { ArrivalGeo } from '@/lib/arrival-check';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
@@ -168,17 +169,18 @@ type DriverSessionContextValue = {
   openLateRequest: (request: EndedRequest) => boolean;
   /** Close the open request without rejecting it — it stays in the queue. */
   closeOffer: () => void;
-  arriveAtPickup: (rideId: string) => Promise<void>;
+  /** `geo`: where the phone is (lib/arrival-check.ts); old servers ignore it. */
+  arriveAtPickup: (rideId: string, geo?: ArrivalGeo) => Promise<void>;
   /** The face scan's answer from POST /drivers/face-check: passed or over, the session moves as the socket would. */
   faceScanResult: (rideId: string, answer: FaceScanAnswer) => void;
   /** `tripCode`: the 4 digits the rider gave, when the server asks for them. */
-  startTrip: (rideId: string, tripCode?: string, options?: { startAnyway?: boolean }) => Promise<void>;
+  startTrip: (rideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => Promise<void>;
   /** The waiting price (Timi, 16 Nov 2026): accept the rider's price a minute, or counter with another. Throws with the server's words. `rideId`: a group ride's seat (default: the current ride). */
   answerWaiting: (action: 'offer' | 'accept', ngn: number, rideId?: string) => Promise<void>;
   /** Every seat is done but the server's "done" never came: finish the group ride on this phone. */
   finishGroupTrip: () => void;
   /** One rider's seat of a group ride (lib/driver-session.tsx): Arrived, Start with their code, Drop off, or Continue without them. */
-  groupSeat: (action: GroupSeatAction, seatRideId: string, tripCode?: string, options?: { startAnyway?: boolean }) => Promise<void>;
+  groupSeat: (action: GroupSeatAction, seatRideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => Promise<void>;
   endTrip: (rideId: string) => Promise<void>;
   sendGps: (lat: number, lng: number) => void;
   sendChatMessage: (rideId: string, content: string) => Promise<void>;
@@ -945,15 +947,15 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   }, [markRideEnded]);
 
   const arriveAtPickup = useCallback(
-    async (rideId: string) => {
-      await sendEnvelope('ride:arrived', { rideId });
+    async (rideId: string, geo?: ArrivalGeo) => {
+      await sendEnvelope('ride:arrived', { rideId, ...(geo ?? {}) });
       setSession((prev) => ({ ...prev, status: 'arrived' }));
     },
     [sendEnvelope],
   );
 
   const startTrip = useCallback(
-    async (rideId: string, tripCode?: string, options?: { startAnyway?: boolean }) => {
+    async (rideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => {
       const ride = sessionRef.current.currentRide;
       await sendEnvelope('ride:start', {
         rideId,
@@ -963,6 +965,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         // This app can ask the driver about waiting the rider's wallet could not cover (and "Yes, start").
         canConfirmWaiting: true,
         ...(options?.startAnyway ? { startAnyway: true } : {}),
+        ...(options?.geo ?? {}),
       });
     },
     [sendEnvelope],
@@ -1276,12 +1279,12 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   }, [getAccessToken]);
 
   const groupSeat = useCallback(
-    async (action: GroupSeatAction, seatRideId: string, tripCode?: string, options?: { startAnyway?: boolean }) => {
+    async (action: GroupSeatAction, seatRideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => {
       const group = sessionRef.current.currentRide?.group;
       const seat = group ? seatOf(group, seatRideId) : undefined;
       if (!seat) throw new Error('This rider is not on your trip.');
       if (action === 'arrive') {
-        await sendEnvelope('ride:arrived', { rideId: seat.rideId });
+        await sendEnvelope('ride:arrived', { rideId: seat.rideId, ...(options?.geo ?? {}) });
       } else if (action === 'start') {
         await sendEnvelope('ride:start', {
           rideId: seat.rideId,
@@ -1291,6 +1294,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
           ...(tripCode ? { tripCode } : {}),
           canConfirmWaiting: true,
           ...(options?.startAnyway ? { startAnyway: true } : {}),
+          ...(options?.geo ?? {}),
         });
       } else if (action === 'drop') {
         await sendEnvelope('ride:end', { rideId: seat.rideId, riderId: seat.riderId, fareNgn: seat.seatPriceNgn, endedBy: 'both_confirmed' });

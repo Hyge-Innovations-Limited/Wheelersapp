@@ -13,6 +13,8 @@ import { EmergencyButton } from '@/components/emergency-button';
 import { StatusPill } from '@/components/StatusPill';
 import { TripCallButton } from '@/components/TripCallButton';
 import { TripChatButton } from '@/components/TripChatButton';
+import { useArrivalGuard } from '@/lib/use-arrival-guard';
+import { seatPickup, type ArrivalGeo } from '@/lib/arrival-check';
 import { TripCodeSheet } from '@/components/TripCodeSheet';
 import { TripProgressBar } from '@/components/TripProgressBar';
 import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
@@ -39,6 +41,9 @@ export default function DriverGroupTripScreen() {
   const router = useRouter();
   const { session, groupSeat, answerWaiting, cancelTrip, clearCompleted, finishGroupTrip, syncActiveRide, sendGps, chatMessages, sendChatMessage } = useDriverSession();
   const { currentLocation } = useAppLocation();
+  const arrival = useArrivalGuard();
+  // Where the phone was when this seat's Start was tapped: kept while its trip code or waiting question is answered.
+  const startGeoRef = useRef<ArrivalGeo | undefined>(undefined);
   const ride = session.currentRide;
   const group = ride?.group;
 
@@ -158,13 +163,27 @@ export default function DriverGroupTripScreen() {
       setStartingAnyway(true);
     }
     startingSeatRef.current = seat;
-    if (seat.tripCodeRequired && !options?.startAnyway) {
-      setCodeFor(seat);
+    if (options?.startAnyway) {
+      void run(async () => {
+        try {
+          await groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current });
+        } catch (err) {
+          setStartingAnyway(false);
+          throw err;
+        }
+      }, 'Could not start. Try again.');
       return;
     }
     void run(async () => {
       try {
-        await groupSeat('start', seat.rideId, undefined, options);
+        startGeoRef.current = undefined;
+        const sent = await arrival.check(seatPickup(group, seat.rideId), async (geo) => {
+          startGeoRef.current = geo;
+          // With a code, nothing is sent yet: the code sheet sends it.
+          if (seat.tripCodeRequired) return;
+          await groupSeat('start', seat.rideId, undefined, { geo });
+        });
+        if (sent && seat.tripCodeRequired) setCodeFor(seat);
       } catch (err) {
         setStartingAnyway(false);
         throw err;
@@ -196,6 +215,7 @@ export default function DriverGroupTripScreen() {
 
   return (
     <AppScreen backgroundColor={theme.colors.offWhite} scroll contentStyle={styles.container}>
+      {arrival.warning}
       <StatusBar style="dark" backgroundColor={theme.colors.offWhite} />
       <View style={styles.header}>
         <StatusPill dotColor={theme.colors.orange} label={`GROUP RIDE · ${group.seats.length} RIDERS`} variant="dark" />
@@ -212,7 +232,7 @@ export default function DriverGroupTripScreen() {
           chatMessages={chatMessages}
           sendChatMessage={sendChatMessage}
           onNavigate={() => navigateTo(next.stop)}
-          onArrive={() => void run(() => groupSeat('arrive', next.seat.rideId), 'Could not mark arrived. Try again.')}
+          onArrive={() => void run(() => arrival.check(seatPickup(group, next.seat.rideId), (geo) => groupSeat('arrive', next.seat.rideId, undefined, { geo })).then(() => undefined), 'Could not mark arrived. Try again.')}
           onStart={() => start(next.seat)}
           onDrop={() => drop(next.stop, next.seat)}
           onSkip={() => skip(next.seat)}
@@ -266,7 +286,7 @@ export default function DriverGroupTripScreen() {
         rideId={codeFor?.rideId ?? ''}
         riderName={codeFor?.riderName}
         onClose={() => setCodeFor(null)}
-        onSubmit={(code) => (codeFor ? groupSeat('start', codeFor.rideId, code || undefined) : Promise.resolve())}
+        onSubmit={(code) => (codeFor ? groupSeat('start', codeFor.rideId, code || undefined, { geo: startGeoRef.current }) : Promise.resolve())}
         onStarted={() => setCodeFor(null)}
       />
       <WaitingUnpaidSheet

@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import { BackgroundLocationDisclosure } from "@/components/BackgroundLocationDisclosure";
+import { readArrivalFix, type ArrivalFix } from "@/lib/arrival-check";
 import { isPlusCode, ownPlacesOn, readableNameForSpot, rememberExactPlace, setPlaceSearchBias } from "@/lib/google-places";
 
 /**
@@ -133,6 +134,33 @@ async function resolveAddress(lat: number, lng: number): Promise<string> {
 async function ourNameForSpot(lat: number, lng: number): Promise<string | null> {
   if (!ownPlacesOn()) return null;
   return readableNameForSpot(lat, lng).catch(() => null);
+}
+
+/**
+ * The phone's fix for "I've arrived" / "Start trip": a fresh one at the highest accuracy (up to 8 s), else the
+ * last one if it is under 15 s old. Null when there is none (or location is off).
+ */
+export function readDriverArrivalFix(): Promise<ArrivalFix | null> {
+  const toFix = (p: Location.LocationObject | null): ArrivalFix | null =>
+    p
+      ? {
+          lat: p.coords.latitude,
+          lng: p.coords.longitude,
+          accuracyM: typeof p.coords.accuracy === "number" ? p.coords.accuracy : null,
+          at: typeof p.timestamp === "number" ? p.timestamp : Date.now(),
+          mocked: (p as { mocked?: boolean }).mocked === true,
+        }
+      : null;
+  return readArrivalFix({
+    getFresh: async () =>
+      typeof Location.getCurrentPositionAsync === "function"
+        ? toFix(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest }))
+        : null,
+    getLast: async (maxAge) =>
+      typeof Location.getLastKnownPositionAsync === "function"
+        ? toFix(await Location.getLastKnownPositionAsync({ maxAge }))
+        : null,
+  });
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
