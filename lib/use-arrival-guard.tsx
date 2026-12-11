@@ -2,7 +2,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { createElement, useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { ArrivalWarning } from '@/components/ArrivalWarning';
-import { guardedCheck, runArrivalCheck, sendOnce, sendWithin, type SentRecord, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
+import { guardedCheck, runArrivalCheck, sendOnce, sendWithin, type ArrivalChoice, type ArrivalGeo } from '@/lib/arrival-check';
 import { readDriverArrivalFix } from '@/lib/location';
 
 type Point = { lat: number; lng: number };
@@ -12,6 +12,10 @@ export type ArrivalCheckOptions = {
   onBegin?: () => void;
   /** Still the same ride and status when it is time to send? Otherwise nothing is sent. */
   stillCurrent?: () => boolean;
+  /** Nothing was sent because the ride changed (not for "Go to pickup"): the screen says so. */
+  onStale?: () => void;
+  /** The position the send is about to carry, stored before anything can be reused or dropped. */
+  onGeo?: (geo?: ArrivalGeo) => void;
   /**
    * What is being sent: action + ride (+ seat), e.g. `arrive:<rideId>`. A second check with the same key reuses a
    * send still pending (after the 15 s limit) or already done, so a late success plus a retap never sends twice.
@@ -38,7 +42,9 @@ export function useArrivalGuard(): {
   const [answered, setAnswered] = useState<ArrivalChoice | null>(null);
   const [checking, setChecking] = useState(false);
   const busyRef = useRef(false);
-  const sentRef = useRef<SentRecord | null>(null);
+  const sentRef = useRef<Map<string, Promise<void>>>(new Map());
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const answerRef = useRef<((choice: ArrivalChoice) => void) | null>(null);
 
   const check = useCallback(
@@ -50,10 +56,17 @@ export function useArrivalGuard(): {
             pickup,
             readFix: readDriverArrivalFix,
             // Gives up after 15 s (throws), so the card can never stay on "Sending…".
-            send: (geo) => sendWithin(sendOnce(sentRef, options?.key, () => send(geo))),
+            send: (geo) => {
+              options?.onGeo?.(geo);
+              return sendWithin(sendOnce(sentRef.current, options?.key, () => send(geo)));
+            },
             stillCurrent: options?.stillCurrent,
+            onStale: options?.onStale,
             ask: (metres, mocked) =>
-              new Promise<ArrivalChoice>((resolve) => {
+              // A screen not in front never shows the card: it is "Go to pickup" at once.
+              !focusedRef.current
+                ? Promise.resolve<ArrivalChoice>('go')
+                : new Promise<ArrivalChoice>((resolve) => {
                 answerRef.current = resolve;
                 setAnswered(null);
                 setShown({ metres, mocked });
@@ -88,6 +101,7 @@ export function useArrivalGuard(): {
   const warning = createElement(ArrivalWarning, {
     distanceM: shown?.metres ?? null,
     mocked: shown?.mocked ?? false,
+    focused,
     answered,
     onGo,
     onHere,

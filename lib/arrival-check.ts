@@ -94,6 +94,11 @@ export function geoFromFix(fix: ArrivalFix, far: boolean, now: number = Date.now
   };
 }
 
+/** A fix with real numbers for its position (a NaN fix never wins). */
+function finiteFix(f: ArrivalFix): boolean {
+  return Number.isFinite(f.lat) && Number.isFinite(f.lng);
+}
+
 /**
  * The phone's position for the check. The last-known fix is read at the same time as the fresh one: if it is
  * under 5 s old and within 30 m it is taken at once. Otherwise a fresh fix is waited for up to `waitMs` (8 s);
@@ -115,7 +120,7 @@ export async function readArrivalFix(deps: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const lastP = deps.getLast(maxAgeMs).catch(() => null);
   const quick = lastP.then((l) =>
-    l && now() - l.at <= QUICK_FIX_MAX_AGE_MS && l.accuracyM !== null && l.accuracyM <= QUICK_FIX_MAX_ACCURACY_M
+    l && finiteFix(l) && now() - l.at <= QUICK_FIX_MAX_AGE_MS && l.accuracyM !== null && l.accuracyM <= QUICK_FIX_MAX_ACCURACY_M
       ? l
       : new Promise<never>(() => {}),
   );
@@ -128,9 +133,9 @@ export async function readArrivalFix(deps: {
   });
   const first = await Promise.race([quick, fresh, timeout]);
   if (timer) clearTimeout(timer);
-  if (first) return { fix: first };
+  if (first && finiteFix(first)) return { fix: first };
   const last = await lastP;
-  if (last && now() - last.at <= maxAgeMs) return { fix: last };
+  if (last && finiteFix(last) && now() - last.at <= maxAgeMs) return { fix: last };
   const why = await (deps.whyNone?.() ?? Promise.resolve(null)).catch(() => null);
   return { none: why ?? (threw ? 'error' : 'timeout') };
 }
@@ -175,9 +180,12 @@ export async function runArrivalCheck(args: {
   ask: (distanceM: number, mocked: boolean) => Promise<ArrivalChoice>;
   /** Is this still the ride (and status) the tap was for? Asked right before sending. Default: yes. */
   stillCurrent?: () => boolean;
+  /** Called when nothing was sent because the ride changed (never for "Go to pickup"), so the screen can say so. */
+  onStale?: () => void;
   now?: () => number;
 }): Promise<boolean> {
-  const current = args.stillCurrent ?? (() => true);
+  const stillCurrent = args.stillCurrent ?? (() => true);
+  const current = () => stillCurrent() || (args.onStale?.(), false);
   const now = args.now ?? Date.now;
   const pickup = hasPickup(args.pickup) ? args.pickup : null;
   if (!pickup) {
@@ -200,7 +208,8 @@ export async function runArrivalCheck(args: {
     return true;
   }
   const choice = await args.ask(distanceM, fix.mocked);
-  if (choice === 'go' || !current()) return false;
+  if (choice === 'go') return false;
+  if (!current()) return false;
   await args.send(geoFromFix(fix, true, now()));
   return true;
 }
@@ -242,30 +251,40 @@ export function sendWithin<T>(work: Promise<T>, ms: number = ARRIVAL_SEND_LIMIT_
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** The arrival send of one hook that is still pending: which action on which ride/seat, and its promise. */
-export type SentRecord = { key: string; promise: Promise<void> };
-
 /**
  * Reuses a send of the same `key` (action + ride + seat) only while it is still pending (after the 15 s limit it can
- * still land, and sending again would give riders a duplicate notice). The record is dropped when the send settles,
- * success or failure: a send resolves on the local socket write, not on a server answer, so a finished send must
- * never block a retry. A different key sends fresh and replaces the record. No key: always sends. The caller adds
- * the time limit.
+ * still land, and sending again would give riders a duplicate notice). `pending` holds one entry per key, so group
+ * seats do not push each other out. The entry is dropped when the send settles, success or failure: a send resolves
+ * on the local socket write, not on a server answer, so a finished send must never block a retry. No key: always
+ * sends. The caller adds the time limit.
  */
 export function sendOnce(
-  ref: { current: SentRecord | null },
+  pending: Map<string, Promise<void>>,
   key: string | undefined,
   send: () => Promise<void>,
 ): Promise<void> {
   if (!key) return send();
-  const last = ref.current;
-  if (last && last.key === key) return last.promise;
+  const last = pending.get(key);
+  if (last) return last;
   const promise = send();
-  const record: SentRecord = { key, promise };
-  ref.current = record;
+  pending.set(key, promise);
   const settled = () => {
-    if (ref.current === record) ref.current = null;
+    if (pending.get(key) === promise) pending.delete(key);
   };
   promise.then(settled, settled);
   return promise;
+}
+
+/** What the driver is told when a tap found the ride changed (nothing is sent). */
+export const RIDE_CHANGED_MESSAGE = 'Ride changed. Try again.';
+
+/**
+ * Is this still the ride the tap was for? Arrive and start only need the same ride, not finished and not already on
+ * the trip: the status may sit at offered/online for a moment while the ride is still current.
+ */
+export function rideStillOpen(
+  live: { currentRide?: { rideId: string } | null; status: string },
+  rideId: string,
+): boolean {
+  return live.currentRide?.rideId === rideId && live.status !== 'active' && live.status !== 'completed';
 }

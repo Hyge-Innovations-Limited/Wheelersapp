@@ -15,6 +15,8 @@ type Props = {
   mocked?: boolean;
   /** The button tapped first spins; both lock. */
   answered: 'go' | 'here' | null;
+  /** The screen is in front: the Back button is taken over only then. */
+  focused?: boolean;
   onGo: () => void;
   onHere: () => void;
 };
@@ -23,19 +25,19 @@ type Props = {
  * "You're 300 m from the pickup." Go to pickup (sends nothing) or I'm here (sends it). Drawn in the screen, not a
  * native Modal, so it can never fight the chat, the call screen or the emergency sheet for the top.
  */
-export function ArrivalWarning({ distanceM, mocked = false, answered, onGo, onHere }: Props) {
+export function ArrivalWarning({ distanceM, mocked = false, answered, focused = true, onGo, onHere }: Props) {
   const insets = useSafeAreaInsets();
   const locked = answered !== null;
   const shown = distanceM !== null;
   // Android Back closes only the card (Go to pickup); the driver stays on the trip screen.
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || !focused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!locked) onGo();
       return true;
     });
     return () => sub.remove();
-  }, [shown, locked, onGo]);
+  }, [shown, focused, locked, onGo]);
   // Screen readers: move focus to the header when the card shows (about 300 ms later, once it is drawn). The focus
   // move reads the words on both platforms, so nothing is announced as well (that read them twice).
   const headerRef = useRef<View>(null);

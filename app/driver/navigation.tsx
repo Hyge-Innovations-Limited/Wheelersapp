@@ -2,6 +2,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef } from 'react';
+import { RIDE_CHANGED_MESSAGE, rideStillOpen } from '@/lib/arrival-check';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Marker, Polyline } from 'react-native-maps';
 import type MapView from 'react-native-maps';
@@ -37,7 +38,7 @@ function formatNgn(amount: number): string {
 
 export default function DriverNavigationScreen() {
   const router = useRouter();
-  const { session, arriveAtPickup, cancelTrip, sendGps, chatMessages, sendChatMessage } = useDriverSession();
+  const { session, arriveAtPickup, cancelTrip, sendGps, chatMessages, sendChatMessage, syncActiveRide } = useDriverSession();
   const { currentLocation } = useAppLocation();
   const arrival = useArrivalGuard();
   // The session as it is now (the tap's closure is older): checked right before sending.
@@ -179,9 +180,10 @@ export default function DriverNavigationScreen() {
     try {
       await arrival.check(ride.pickup, (geo) => arriveAtPickup(ride.rideId, geo), {
         key: `arrive:${ride.rideId}`,
-        stillCurrent: () => {
-          const live = sessionRef.current;
-          return live.currentRide?.rideId === ride.rideId && (live.status === 'navigating' || live.status === 'arrived');
+        stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId),
+        onStale: () => {
+          Alert.alert(RIDE_CHANGED_MESSAGE);
+          void syncActiveRide();
         },
       });
     } catch (err) {

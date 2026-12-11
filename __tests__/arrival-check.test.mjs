@@ -224,8 +224,8 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   const arr = src('app/driver/arrived.tsx');
   assert.match(arr, /arrival\.check\(\s*ride\.pickup,\s*async \(geo\) => \{/);
   assert.ok(arr.includes('onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}'));
-  assert.ok(arr.includes('await startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current });'));
-  assert.match(arr, /loading=\{arrival\.checking \|\| starting \|\| startingAnyway\}/);
+  assert.ok(arr.includes('await sendWithin(startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current }));'));
+  assert.match(arr, /loading=\{arrival\.checking \|\| starting\}/);
   assert.match(nav, /loading=\{arrival\.checking\}/);
   assert.doesNotMatch(arr + src('app/driver/group-trip.tsx') + src('lib/use-arrival-guard.tsx'), /arrival\.closed|waitForWarningClosed|codeSheetKey|codeKey/);
   const g2 = src('app/driver/group-trip.tsx');
@@ -239,11 +239,11 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.equal((g2.match(/loadingTitle=\{checking \? 'Checking…' : undefined\}/g) ?? []).length, 2);
   assert.match(g2, /checking=\{arrival\.checking\}/);
   assert.ok(src('app/driver/navigation.tsx').includes('loadingTitle="Checking…"'));
-  assert.ok(arr.includes("loadingTitle={startingAnyway ? undefined : 'Checking…'}"));
+  assert.ok(arr.includes('loadingTitle="Checking…"'));
   assert.ok(src('components/app-button.tsx').includes("loading ? (loadingTitle ?? 'Submitting…') : title"));
   assert.match(arr, /if \(startingRef\.current\) return;\s*\n[^\n]*\n\s*startingRef\.current = true;/);
-  assert.ok(nav.includes('live.currentRide?.rideId === ride.rideId && (live.status === \'navigating\' || live.status === \'arrived\')'));
-  assert.ok(arr.includes('live.currentRide?.rideId === ride.rideId && (live.status === \'navigating\' || live.status === \'arrived\')'));
+  assert.ok(nav.includes('stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId)'));
+  assert.ok(arr.includes('stillCurrent: () => rideStillOpen(sessionRef.current, ride.rideId)'));
   assert.match(arr, /onBegin: \(\) => \{ startGeoRef\.current = undefined; \}/);
   assert.match(arr, /stillCurrent:/);
   const w = src('components/ArrivalWarning.tsx');
@@ -353,7 +353,7 @@ test('sendWithin: value passes, slow throws a developer-shaped error, failure pa
 });
 test('wiring: guard wraps send, stable handlers, a11y focus, no live region, button state, location uses within', () => {
   const g = src('lib/use-arrival-guard.tsx');
-  assert.match(g, /send: \(geo\) => sendWithin\(sendOnce/);
+  assert.match(g, /return sendWithin\(sendOnce\(sentRef\.current/);
   assert.match(g, /const onGo = useCallback/);
   assert.match(g, /const onHere = useCallback/);
   const w = src('components/ArrivalWarning.tsx');
@@ -368,7 +368,7 @@ test('wiring: guard wraps send, stable handlers, a11y focus, no live region, but
 });
 
 test('sendOnce: only a pending send is reused; a settled one never blocks a retry', async () => {
-  const ref = { current: null };
+  const ref = new Map();
   let calls = 0;
   let release;
   const slow = () => { calls++; return new Promise((r) => { release = r; }); };
@@ -390,7 +390,7 @@ test('sendOnce: only a pending send is reused; a settled one never blocks a retr
   assert.equal(calls, 8);
 });
 test('sendOnce: a different key while one is pending sends fresh', async () => {
-  const ref = { current: null };
+  const ref = new Map();
   let calls = 0;
   const hang = () => { calls++; return new Promise(() => {}); };
   void A.sendOnce(ref, 'arrive:r1', hang);
@@ -399,7 +399,7 @@ test('sendOnce: a different key while one is pending sends fresh', async () => {
   assert.equal(calls, 3);
 });
 test('sendOnce: trip-code start (no-op send), then a retap still stores the geo', async () => {
-  const ref = { current: null };
+  const ref = new Map();
   const stored = [];
   const noop = (geo) => () => { stored.push(geo); return Promise.resolve(); }; // like arrived.tsx: store geo, send nothing
   await A.sendOnce(ref, 'start:r1', noop('g1'));
@@ -407,10 +407,81 @@ test('sendOnce: trip-code start (no-op send), then a retap still stores the geo'
   assert.deepEqual(stored, ['g1', 'g2']);
 });
 test('sendOnce wiring: guard uses it, screens pass a key per action, ride and seat', () => {
-  assert.match(src('lib/use-arrival-guard.tsx'), /sendWithin\(sendOnce\(sentRef, options\?\.key, \(\) => send\(geo\)\)\)/);
+  assert.match(src('lib/use-arrival-guard.tsx'), /sendWithin\(sendOnce\(sentRef\.current, options\?\.key, \(\) => send\(geo\)\)\)/);
   assert.match(src('app/driver/navigation.tsx'), /key: `arrive:\$\{ride\.rideId\}`/);
   assert.match(src('app/driver/arrived.tsx'), /key: `start:\$\{ride\.rideId\}`/);
   const gt = src('app/driver/group-trip.tsx');
   assert.match(gt, /key: `start:\$\{seat\.rideId\}`/);
   assert.match(gt, /key: `arrive:\$\{next\.seat\.rideId\}`/);
+});
+
+// ---- round 9
+test('L2: sendOnce keeps one pending send per key, so group seats do not evict each other', () => {
+  const pending = new Map();
+  let calls = 0;
+  const hang = () => { calls++; return new Promise(() => {}); };
+  void A.sendOnce(pending, 'arrive:s1', hang);
+  void A.sendOnce(pending, 'arrive:s2', hang);
+  void A.sendOnce(pending, 'arrive:s1', hang); // s1 still reused after s2 went in
+  void A.sendOnce(pending, 'arrive:s2', hang);
+  assert.equal(calls, 2);
+});
+test('M1: rideStillOpen only needs the same ride, not finished, not on the trip', () => {
+  const live = (rideId, status) => ({ currentRide: rideId ? { rideId } : null, status });
+  for (const st of ['offered', 'online', 'navigating', 'arrived']) assert.equal(A.rideStillOpen(live('r1', st), 'r1'), true, st);
+  for (const st of ['active', 'completed']) assert.equal(A.rideStillOpen(live('r1', st), 'r1'), false, st);
+  assert.equal(A.rideStillOpen(live('r2', 'arrived'), 'r1'), false);
+  assert.equal(A.rideStillOpen(live(null, 'arrived'), 'r1'), false);
+});
+test('M1: a stale ride calls onStale once and sends nothing; Go to pickup does not', async () => {
+  let stale = 0;
+  const sent = [];
+  const base = { pickup: PICKUP, readFix: async () => ({ fix: fixAt(0) }), send: async (g) => { sent.push(g); }, ask: async () => 'here', now: () => AT + 1 };
+  assert.equal(await A.runArrivalCheck({ ...base, stillCurrent: () => false, onStale: () => { stale++; } }), false);
+  assert.equal(stale, 1);
+  assert.equal(sent.length, 0);
+  const far = { ...base, readFix: async () => ({ fix: fixAt(500) }) };
+  assert.equal(await A.runArrivalCheck({ ...far, ask: async () => 'go', onStale: () => { stale++; } }), false);
+  assert.equal(stale, 1, 'go is not stale');
+  assert.equal(await A.runArrivalCheck({ ...far, ask: async () => 'here', stillCurrent: () => false, onStale: () => { stale++; } }), false);
+  assert.equal(stale, 2, 'stale after the card too');
+});
+test('L4: a fresh fix with NaN coordinates does not win; the last-known fix is used', async () => {
+  const now = () => AT;
+  const nan = { ...fixAt(0), lat: NaN };
+  const last = { ...fixAt(3), at: AT - 8_000 };
+  assert.deepEqual(await A.readArrivalFix({ getFresh: async () => nan, getLast: async () => last, now }), { fix: last });
+  assert.deepEqual(await A.readArrivalFix({ getFresh: async () => nan, getLast: async () => null, now, whyNone: async () => null }), { none: 'timeout' });
+});
+test('wiring round 9: L1 geo stored first, M2 unfocused never shows, H1 Start trip never locks on startingAnyway', () => {
+  const g = src('lib/use-arrival-guard.tsx');
+  assert.ok(g.indexOf('options?.onGeo?.(geo)') > -1 && g.indexOf('options?.onGeo?.(geo)') < g.indexOf('sendOnce(sentRef.current'));
+  assert.match(g, /!focusedRef\.current\s*\?\s*Promise\.resolve<ArrivalChoice>\('go'\)/);
+  assert.match(g, /onStale: options\?\.onStale/);
+  const w = src('components/ArrivalWarning.tsx');
+  assert.match(w, /if \(!shown \|\| !focused\) return;/);
+  assert.match(g, /mocked: shown\?\.mocked \?\? false,\s*focused,/);
+  for (const f of ['app/driver/arrived.tsx', 'app/driver/navigation.tsx', 'app/driver/group-trip.tsx']) {
+    const t = src(f);
+    assert.match(t, /RIDE_CHANGED_MESSAGE/, f);
+    assert.match(t, /syncActiveRide\(\)/, f);
+    assert.doesNotMatch(t, /live\.status === 'navigating' \|\| live\.status === 'arrived'/, f);
+  }
+  for (const f of ['app/driver/arrived.tsx', 'app/driver/navigation.tsx']) {
+    assert.match(src(f), /onStale: \(\) => \{\s*Alert\.alert\(RIDE_CHANGED_MESSAGE\);\s*void syncActiveRide\(\);/, f);
+  }
+  const a = src('app/driver/arrived.tsx');
+  assert.match(a, /onGeo: \(geo\) => \{ startGeoRef\.current = geo; \}/);
+  assert.match(a, /loading=\{arrival\.checking \|\| starting\} loadingTitle="Checking…"/);
+  assert.match(a, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
+  assert.match(a, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
+  assert.match(a, /await sendWithin\(startTrip\(ride\.rideId, undefined, \{ startAnyway: true/);
+  assert.match(a, /result\.kind === 'refused'\) endAnyway\(\)/);
+  assert.match(a, /result\.kind === 'started'\) \{\s*setUnpaid\(null\);\s*endAnyway\(\)/);
+  const gt = src('app/driver/group-trip.tsx');
+  assert.match(gt, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
+  assert.match(gt, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
+  assert.match(gt, /await sendWithin\(groupSeat\('start'/);
+  assert.match(gt, /onGeo: \(geo\) => \{ startGeoRef\.current\[seat\.rideId\] = geo; \}/);
+  assert.match(gt, /onStale: seatChanged/);
 });
