@@ -644,9 +644,13 @@ export default function DriverWithdrawScreen() {
                   bankList.error && banks.length === 0 ? (
                     <View style={{ alignItems: 'center', gap: 10, marginTop: 30 }}>
                       <AppText variant="body" color={isDark ? theme.colors.mutedLight : theme.colors.muted}>{"Couldn't load banks"}</AppText>
-                      <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void bankList.refresh()}>
-                        <AppText variant="label" color={theme.colors.orange}>Try again</AppText>
-                      </Pressable>
+                      {bankList.refreshing ? (
+                        <ActivityIndicator color={theme.colors.orange} accessibilityLabel="Loading banks" />
+                      ) : (
+                        <Pressable accessibilityRole="button" hitSlop={12} onPress={() => void bankList.refresh()}>
+                          <AppText variant="label" color={theme.colors.orange}>Try again</AppText>
+                        </Pressable>
+                      )}
                     </View>
                   ) : (
                     <AppText variant="body" color={theme.colors.muted} style={{ textAlign: 'center', marginTop: 30 }}>
