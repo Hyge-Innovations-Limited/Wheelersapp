@@ -89,7 +89,6 @@ export function geoFromFix(fix: ArrivalFix, far: boolean, now: number = Date.now
     ...(fix.accuracyM !== null && Number.isFinite(fix.accuracyM) ? { accuracyM: fix.accuracyM } : {}),
     fixAt: new Date(fix.at).toISOString(),
     fixAgeMs: Math.round(now - fix.at),
-    
     mocked: fix.mocked,
     far,
   };

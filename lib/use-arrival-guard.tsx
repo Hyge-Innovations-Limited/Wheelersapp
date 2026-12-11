@@ -29,7 +29,8 @@ export function useArrivalGuard(): {
 } {
   const focused = useIsFocused();
   const [shown, setShown] = useState<{ metres: number; mocked: boolean } | null>(null);
-  const [locked, setLocked] = useState(false);
+  // Which button was tapped: it spins, both lock.
+  const [answered, setAnswered] = useState<ArrivalChoice | null>(null);
   const [checking, setChecking] = useState(false);
   const busyRef = useRef(false);
   const answerRef = useRef<((choice: ArrivalChoice) => void) | null>(null);
@@ -47,14 +48,14 @@ export function useArrivalGuard(): {
             ask: (metres, mocked) =>
               new Promise<ArrivalChoice>((resolve) => {
                 answerRef.current = resolve;
-                setLocked(false);
+                setAnswered(null);
                 setShown({ metres, mocked });
               }),
           });
         } finally {
           answerRef.current = null;
           setShown(null);
-          setLocked(false);
+          setAnswered(null);
           setChecking(false);
         }
       }),
@@ -65,7 +66,7 @@ export function useArrivalGuard(): {
     const resolve = answerRef.current;
     if (!resolve) return;
     answerRef.current = null; // the first tap only
-    setLocked(true);
+    setAnswered(choice);
     resolve(choice);
   }, []);
 
@@ -78,7 +79,7 @@ export function useArrivalGuard(): {
   const warning = createElement(ArrivalWarning, {
     distanceM: shown?.metres ?? null,
     mocked: shown?.mocked ?? false,
-    locked,
+    answered,
     onGo: () => answer('go'),
     onHere: () => answer('here'),
   });

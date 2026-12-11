@@ -96,7 +96,7 @@ test('Go to pickup sends nothing', async () => {
   assert.equal(r.ok, false);
 });
 
-test('no fix: sent without location fields, no warning', async () => {
+test('no fix: sent with geo none (error), no warning', async () => {
   const r = await run(null);
   assert.equal(r.asked.length, 0);
   assert.deepEqual(r.sent, [{ none: 'error' }]);
@@ -252,6 +252,16 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   assert.match(w, /accessibilityRole="header"/);
   assert.match(w, /accessible=\{false\} importantForAccessibility="no"/);
   assert.doesNotMatch(w, /<Modal/);
+  assert.ok(w.includes('paddingBottom: theme.spacing.xl + insets.bottom'));
+  assert.match(w, /BackHandler\.addEventListener\('hardwareBackPress', \(\) => \{\s*if \(!locked\) onGo\(\);\s*return true;/);
+  assert.ok(w.includes('AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked))'));
+  assert.ok(w.includes("loading={answered === 'here'} loadingTitle=\"Sending…\""));
+  assert.ok(w.includes('<AppButton title="Go to pickup" onPress={onGo} disabled={locked} />'));
+  assert.ok(w.includes('title="I\'m here"') || w.includes("title=\"I'm here\""));
+  assert.ok(src('lib/use-arrival-guard.tsx').includes('setAnswered(choice)'));
+  assert.match(src('lib/location.tsx'), /within\(Location\.getForegroundPermissionsAsync\(\), null\)/);
+  assert.match(src('lib/location.tsx'), /within\(Location\.hasServicesEnabledAsync\(\), true\)/);
+  assert.doesNotMatch(src('lib/arrival-check.ts'), /\n[ \t]+\n/);
   assert.match(w, /accessibilityLiveRegion="assertive"/);
   assert.match(w, /no-hide-descendants/);
   const guard = src('lib/use-arrival-guard.tsx');

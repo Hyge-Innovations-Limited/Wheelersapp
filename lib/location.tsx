@@ -173,9 +173,13 @@ export function readDriverArrivalFix(): Promise<ArrivalRead> {
           )
         : null,
     whyNone: async () => {
-      const permission = await Location.getForegroundPermissionsAsync().catch(() => null);
+      // Each call is raced against 2 s so "Checking…" can never hang here.
+      const within = <T,>(work: Promise<T>, fallback: T): Promise<T> =>
+        Promise.race([work.catch(() => fallback), new Promise<T>((resolve) => setTimeout(() => resolve(fallback), 2_000))]);
+      const permission = await within(Location.getForegroundPermissionsAsync(), null);
       if (permission && !permission.granted) return "denied";
-      const services = typeof Location.hasServicesEnabledAsync === "function" ? await Location.hasServicesEnabledAsync().catch(() => true) : true;
+      const services =
+        typeof Location.hasServicesEnabledAsync === "function" ? await within(Location.hasServicesEnabledAsync(), true) : true;
       return services ? null : "off";
     },
   });

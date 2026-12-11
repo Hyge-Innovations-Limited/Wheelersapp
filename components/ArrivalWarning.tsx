@@ -1,5 +1,7 @@
 import type { PropsWithChildren } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/app-button';
 import { AppText, OnLight } from '@/components/app-text';
@@ -11,8 +13,8 @@ type Props = {
   distanceM: number | null;
   /** The fix is flagged fake: the words say so. */
   mocked?: boolean;
-  /** The button locks after the first tap. */
-  locked: boolean;
+  /** The button tapped first spins; both lock. */
+  answered: 'go' | 'here' | null;
   onGo: () => void;
   onHere: () => void;
 };
@@ -21,17 +23,33 @@ type Props = {
  * "You're 300 m from the pickup." Go to pickup (sends nothing) or I'm here (sends it). Drawn in the screen, not a
  * native Modal, so it can never fight the chat, the call screen or the emergency sheet for the top.
  */
-export function ArrivalWarning({ distanceM, mocked = false, locked, onGo, onHere }: Props) {
+export function ArrivalWarning({ distanceM, mocked = false, answered, onGo, onHere }: Props) {
+  const insets = useSafeAreaInsets();
+  const locked = answered !== null;
+  const shown = distanceM !== null;
+  // Android Back closes only the card (Go to pickup); the driver stays on the trip screen.
+  useEffect(() => {
+    if (!shown) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!locked) onGo();
+      return true;
+    });
+    return () => sub.remove();
+  }, [shown, locked, onGo]);
+  // VoiceOver does not read live regions: say it.
+  useEffect(() => {
+    if (distanceM !== null) AccessibilityInfo.announceForAccessibility(warningText(distanceM, mocked));
+  }, [distanceM, mocked]);
   if (distanceM === null) return null;
   return (
     <View style={styles.overlay} accessibilityViewIsModal pointerEvents="box-none">
       <Pressable accessible={false} importantForAccessibility="no" style={styles.backdrop} onPress={locked ? undefined : onGo} />
-      <View style={styles.sheet} accessibilityLiveRegion="assertive">
+      <View style={[styles.sheet, { paddingBottom: theme.spacing.xl + insets.bottom }]} accessibilityLiveRegion="assertive">
         <OnLight>
           <AppText variant="h2" accessibilityRole="header">{warningText(distanceM, mocked)}</AppText>
         </OnLight>
         <AppButton title="Go to pickup" onPress={onGo} disabled={locked} />
-        <AppButton title="I'm here" variant="ghost" onPress={onHere} disabled={locked} loading={locked} />
+        <AppButton title="I'm here" variant="ghost" onPress={onHere} disabled={locked} loading={answered === 'here'} loadingTitle="Sending…" />
       </View>
     </View>
   );
@@ -62,7 +80,6 @@ const styles = StyleSheet.create({
   sheet: {
     gap: theme.spacing.md,
     padding: theme.spacing.gutter,
-    paddingBottom: theme.spacing.xl,
     backgroundColor: theme.colors.offWhite,
     borderTopLeftRadius: theme.radii.lg,
     borderTopRightRadius: theme.radii.lg,
