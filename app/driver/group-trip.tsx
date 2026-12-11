@@ -1,24 +1,30 @@
 import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+// WAITING_PRICE off (Timi, 11 Dec 2026): useCallback was only used by endAnyway.
+// import { useCallback } from 'react';
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppButton } from '@/components/app-button';
 import { AppCard } from '@/components/app-card';
 import { AppScreen } from '@/components/app-screen';
 import { AppText } from '@/components/app-text';
-import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
+// WAITING_PRICE off (Timi, 11 Dec 2026)
+// import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
 import { EmergencyButton } from '@/components/emergency-button';
 import { StatusPill } from '@/components/StatusPill';
 import { TripCallButton } from '@/components/TripCallButton';
 import { TripChatButton } from '@/components/TripChatButton';
 import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
-import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, seatPickup, sendOnce, sendWithin, staleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
+import { RIDE_CHANGED_MESSAGE, seatPickup, staleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
+// WAITING_PRICE off (Timi, 11 Dec 2026)
+// import { ARRIVAL_SEND_LIMIT_MS, sendOnce, sendWithin } from '@/lib/arrival-check';
 import { TripCodeSheet } from '@/components/TripCodeSheet';
 import { TripProgressBar } from '@/components/TripProgressBar';
-import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
+// WAITING_PRICE off (Timi, 11 Dec 2026)
+// import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
 import { actionAt, canContinueWithout, groupEarnedNgn, groupEarnings, nextGroupStop, seatOf, shortPlace, stopDone, type DriverGroupSeat, type DriverGroupStop } from '@/lib/driver-group';
 import { useDriverSession } from '@/lib/driver-session';
 import { toUserMessage } from '@/lib/error-messages';
@@ -40,10 +46,10 @@ const DROP_NEAR_KM = 0.3;
  */
 export default function DriverGroupTripScreen() {
   const router = useRouter();
-  const { session, groupSeat, answerWaiting, cancelTrip, clearCompleted, finishGroupTrip, syncActiveRide, sendGps, chatMessages, sendChatMessage } = useDriverSession();
+  const { session, groupSeat, cancelTrip, clearCompleted, finishGroupTrip, syncActiveRide, sendGps, chatMessages, sendChatMessage } = useDriverSession();
   const { currentLocation } = useAppLocation();
   const arrival = useArrivalGuard();
-  // Where the phone was when each seat's Start was tapped (by seat): kept while its trip code or waiting question is answered.
+  // Where the phone was when each seat's Start was tapped (by seat): kept while its trip code is answered.
   const startGeoRef = useRef<Record<string, ArrivalGeo | undefined>>({});
   // The session as it is now (the tap's closure is older): checked right before sending.
   const sessionRef = useRef(session);
@@ -68,18 +74,19 @@ export default function DriverGroupTripScreen() {
   const [nowMs, setNowMs] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [codeFor, setCodeFor] = useState<DriverGroupSeat | null>(null);
-  const [unpaid, setUnpaid] = useState<{ seat: DriverGroupSeat; minutes: number; amountNgn: number } | null>(null);
-  // "Yes, start" sent and not answered yet (one tap, one start).
-  const [startingAnyway, setStartingAnyway] = useState(false);
-  // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
-  const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
-  const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const endAnyway = useCallback(() => {
-    if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
-    anywayTimerRef.current = null;
-    setStartingAnyway(false);
-  }, []);
-  useEffect(() => () => { if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current); }, []);
+  // WAITING_PRICE off (Timi, 11 Dec 2026): the unpaid-waiting question is not asked.
+  // const [unpaid, setUnpaid] = useState<{ seat: DriverGroupSeat; minutes: number; amountNgn: number } | null>(null);
+  // // "Yes, start" sent and not answered yet (one tap, one start).
+  // const [startingAnyway, setStartingAnyway] = useState(false);
+  // // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
+  // const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
+  // const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // const endAnyway = useCallback(() => {
+  //   if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
+  //   anywayTimerRef.current = null;
+  //   setStartingAnyway(false);
+  // }, []);
+  // useEffect(() => () => { if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current); }, []);
   // Every stop done since (ms): the server's "done" is expected; after a while the driver may finish it here.
   const [allDoneSince, setAllDoneSince] = useState<number | null>(null);
   const lastGpsSentRef = useRef(0);
@@ -87,19 +94,20 @@ export default function DriverGroupTripScreen() {
   const startingSeatRef = useRef<DriverGroupSeat | null>(null);
 
   useEffect(() => onStartResult((result) => {
-    if (result.kind === 'waiting' && startingSeatRef.current) {
-      setCodeFor(null);
-      endAnyway();
-      setUnpaid({ seat: startingSeatRef.current, minutes: result.minutes, amountNgn: result.amountNgn });
-    }
     // The server wants the rider's code this screen did not know was needed: the keypad, for that rider.
-    if (result.kind === 'refused') endAnyway();
     if (result.kind === 'refused' && startingSeatRef.current) setCodeFor(startingSeatRef.current);
-    if (result.kind === 'started') {
-      setUnpaid(null);
-      endAnyway();
-    }
-  }), [endAnyway]);
+    // // WAITING_PRICE off (Timi, 11 Dec 2026): the 'waiting' result (WAITING_UNPAID) is never sent now.
+    // if (result.kind === 'waiting' && startingSeatRef.current) {
+    //   setCodeFor(null);
+    //   endAnyway();
+    //   setUnpaid({ seat: startingSeatRef.current, minutes: result.minutes, amountNgn: result.amountNgn });
+    // }
+    // if (result.kind === 'refused') endAnyway();
+    // if (result.kind === 'started') {
+    //   setUnpaid(null);
+    //   endAnyway();
+    // }
+  }), []);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -185,26 +193,27 @@ export default function DriverGroupTripScreen() {
   const navigateTo = (stop: DriverGroupStop) =>
     void Linking.openURL(directionsUrl({ lat: stop.lat, lng: stop.lng, name: stop.address }, Platform.OS));
 
-  const start = (seat: DriverGroupSeat, options?: { startAnyway?: boolean }) => {
-    if (options?.startAnyway) {
-      if (startingAnyway) return;
-      setStartingAnyway(true);
-      // No reply in time: the sheet's button frees itself.
-      if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
-      anywayTimerRef.current = setTimeout(endAnyway, ARRIVAL_SEND_LIMIT_MS);
-    }
+  const start = (seat: DriverGroupSeat) => {
     startingSeatRef.current = seat;
-    if (options?.startAnyway) {
-      void run(async () => {
-        try {
-          await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${seat.rideId}`, () => groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current[seat.rideId] })));
-        } catch (err) {
-          endAnyway();
-          throw err;
-        }
-      }, 'Could not start. Try again.');
-      return;
-    }
+    // WAITING_PRICE off (Timi, 11 Dec 2026): "Yes, start" (startAnyway) is not offered.
+    // (the old start took options?: { startAnyway?: boolean })
+    //   if (options?.startAnyway) {
+    //     if (startingAnyway) return;
+    //     setStartingAnyway(true);
+    //     if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
+    //     anywayTimerRef.current = setTimeout(endAnyway, ARRIVAL_SEND_LIMIT_MS);
+    //   }
+    //   if (options?.startAnyway) {
+    //     void run(async () => {
+    //       try {
+    //         await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${seat.rideId}`, () => groupSeat('start', seat.rideId, undefined, { ...options, geo: startGeoRef.current[seat.rideId] })));
+    //       } catch (err) {
+    //         endAnyway();
+    //         throw err;
+    //       }
+    //     }, 'Could not start. Try again.');
+    //     return;
+    //   }
     void run(async () => {
       try {
         const sent = await arrival.check(
@@ -219,7 +228,7 @@ export default function DriverGroupTripScreen() {
         );
         if (sent && seat.tripCodeRequired) setCodeFor(seat);
       } catch (err) {
-        endAnyway();
+        // endAnyway(); // WAITING_PRICE off (Timi, 11 Dec 2026)
         throw err;
       }
     }, 'Could not start. Try again.');
@@ -271,7 +280,7 @@ export default function DriverGroupTripScreen() {
           onStart={() => start(next.seat)}
           onDrop={() => drop(next.stop, next.seat)}
           onSkip={() => skip(next.seat)}
-          onAnswerWaiting={(action, ngn) => answerWaiting(action, ngn, next.seat.rideId)}
+          // onAnswerWaiting={(action, ngn) => answerWaiting(action, ngn, next.seat.rideId)} // WAITING_PRICE off (Timi, 11 Dec 2026)
         />
       ) : (
         <AppCard style={styles.card}>
@@ -324,6 +333,7 @@ export default function DriverGroupTripScreen() {
         onSubmit={(code) => (codeFor ? groupSeat('start', codeFor.rideId, code || undefined, { geo: startGeoRef.current[codeFor.rideId] }) : Promise.resolve())}
         onStarted={() => setCodeFor(null)}
       />
+      {/* WAITING_PRICE off (Timi, 11 Dec 2026): the unpaid-waiting question is not asked.
       <WaitingUnpaidSheet
         visible={unpaid !== null}
         minutes={unpaid?.minutes ?? 0}
@@ -334,6 +344,7 @@ export default function DriverGroupTripScreen() {
         }}
         onNo={() => { setUnpaid(null); endAnyway(); }}
       />
+      */}
     </AppScreen>
     </ArrivalLayer>
   );
@@ -352,7 +363,7 @@ function NextStop({
   onStart,
   onDrop,
   onSkip,
-  onAnswerWaiting,
+  // onAnswerWaiting, // WAITING_PRICE off (Timi, 11 Dec 2026)
 }: {
   stop: DriverGroupStop;
   seat: DriverGroupSeat;
@@ -367,7 +378,7 @@ function NextStop({
   onStart: () => void;
   onDrop: () => void;
   onSkip: () => void;
-  onAnswerWaiting: (action: 'offer' | 'accept', ngn: number) => Promise<void>;
+  // onAnswerWaiting: (action: 'offer' | 'accept', ngn: number) => Promise<void>; // WAITING_PRICE off (Timi, 11 Dec 2026)
 }) {
   const action = actionAt(stop, seat);
   const verb = stop.kind === 'pickup' ? 'Pick up' : 'Drop off';
@@ -397,7 +408,7 @@ function NextStop({
             label={wait.stopped ? `Waiting stopped · ${minutesSeconds(wait.waitedSeconds)}` : wait.free ? `Free wait: ${minutesSeconds(wait.freeLeftSeconds)} left` : `Waiting ${minutesSeconds(wait.waitedSeconds)}`}
             progress={seat.waiting.freeSeconds > 0 ? Math.min(1, wait.waitedSeconds / seat.waiting.freeSeconds) : 1}
           />
-          <DriverWaitingDeal nowMs={nowMs} onAnswer={onAnswerWaiting} waiting={seat.waiting} />
+          {/* WAITING_PRICE off (Timi, 11 Dec 2026): <DriverWaitingDeal nowMs={nowMs} onAnswer={onAnswerWaiting} waiting={seat.waiting} /> */}
         </>
       ) : null}
 

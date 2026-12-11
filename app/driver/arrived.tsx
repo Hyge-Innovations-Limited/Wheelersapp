@@ -1,7 +1,9 @@
 import { useIsFocused } from '@react-navigation/native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+// WAITING_PRICE off (Timi, 11 Dec 2026): useCallback was only used by endAnyway.
+// import { useCallback } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
@@ -17,14 +19,17 @@ import { onStartResult } from '@/lib/trip-code';
 import { TripChatButton } from '@/components/TripChatButton';
 import { TripDetailsChips } from '@/components/TripDetailsChips';
 import { TripProgressBar } from '@/components/TripProgressBar';
-import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
-import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
+// WAITING_PRICE off (Timi, 11 Dec 2026)
+// import { WaitingUnpaidSheet } from '@/components/WaitingUnpaidSheet';
+// import { DriverWaitingDeal } from '@/components/driver-waiting-deal';
 import { useDriverSession } from '@/lib/driver-session';
 import { DEFAULT_WAITING, minutesSeconds, waitingClock } from '@/lib/waiting';
 import { useResponsive } from '@/lib/responsive';
 import { ArrivalLayer } from '@/components/ArrivalWarning';
 import { useArrivalGuard } from '@/lib/use-arrival-guard';
-import { ARRIVAL_SEND_LIMIT_MS, RIDE_CHANGED_MESSAGE, rideStillOpen, sendOnce, sendWithin, soloStaleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
+import { RIDE_CHANGED_MESSAGE, rideStillOpen, soloStaleIsSilent, type ArrivalGeo } from '@/lib/arrival-check';
+// WAITING_PRICE off (Timi, 11 Dec 2026)
+// import { ARRIVAL_SEND_LIMIT_MS, sendOnce, sendWithin } from '@/lib/arrival-check';
 import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 
@@ -35,10 +40,10 @@ function formatNgn(amount: number): string {
 
 export default function DriverArrivedScreen() {
   const router = useRouter();
-  const { session, startTrip, cancelTrip, chatMessages, sendChatMessage, answerWaiting, syncActiveRide } = useDriverSession();
+  const { session, startTrip, cancelTrip, chatMessages, sendChatMessage, syncActiveRide } = useDriverSession();
   const responsive = useResponsive();
   const arrival = useArrivalGuard();
-  // Where the phone was when Start trip was tapped: kept while the trip code or the waiting question is answered.
+  // Where the phone was when Start trip was tapped: kept while the trip code is answered.
   const startGeoRef = useRef<ArrivalGeo | undefined>(undefined);
   const ride = session.currentRide;
   useGroupRideScreen(ride);
@@ -56,35 +61,37 @@ export default function DriverArrivedScreen() {
   // The session as it is now (the tap's closure is older): checked right before sending.
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  // The rider's wallet could not cover the waiting: the driver is asked before the trip starts.
-  const [unpaid, setUnpaid] = useState<{ minutes: number; amountNgn: number } | null>(null);
-  const [startingAnyway, setStartingAnyway] = useState(false);
+  // WAITING_PRICE off (Timi, 11 Dec 2026): the unpaid-waiting question is not asked.
+  // // The rider's wallet could not cover the waiting: the driver is asked before the trip starts.
+  // const [unpaid, setUnpaid] = useState<{ minutes: number; amountNgn: number } | null>(null);
+  // const [startingAnyway, setStartingAnyway] = useState(false);
 
-  // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
-  const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
-  const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const endAnyway = useCallback(() => {
-    if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
-    anywayTimerRef.current = null;
-    setStartingAnyway(false);
-  }, []);
-  useEffect(() => () => { if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current); }, []);
+  // // "Yes, start" is waiting for a reply: it ends on any answer, on closing the sheet, or after a time limit.
+  // const anywayPendingRef = useRef<Map<string, Promise<void>>>(new Map());
+  // const anywayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // const endAnyway = useCallback(() => {
+  //   if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
+  //   anywayTimerRef.current = null;
+  //   setStartingAnyway(false);
+  // }, []);
+  // useEffect(() => () => { if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current); }, []);
 
   // The server asked for the code this app did not know was needed (a
   // resync, an older snapshot): open the keypad then.
   useEffect(() => onStartResult((result) => {
-    if (result.kind === 'refused') endAnyway();
     if (result.kind === 'refused' && !codeSheetOpen) setCodeSheetOpen(true);
-    if (result.kind === 'waiting') {
-      setCodeSheetOpen(false);
-      endAnyway();
-      setUnpaid({ minutes: result.minutes, amountNgn: result.amountNgn });
-    }
-    if (result.kind === 'started') {
-      setUnpaid(null);
-      endAnyway();
-    }
-  }), [codeSheetOpen, endAnyway]);
+    // // WAITING_PRICE off (Timi, 11 Dec 2026): the 'waiting' result (WAITING_UNPAID) is never sent now.
+    // if (result.kind === 'refused') endAnyway();
+    // if (result.kind === 'waiting') {
+    //   setCodeSheetOpen(false);
+    //   endAnyway();
+    //   setUnpaid({ minutes: result.minutes, amountNgn: result.amountNgn });
+    // }
+    // if (result.kind === 'started') {
+    //   setUnpaid(null);
+    //   endAnyway();
+    // }
+  }), [codeSheetOpen]);
 
   useEffect(() => {
     if (!ride) {
@@ -194,18 +201,19 @@ export default function DriverArrivedScreen() {
       : `Waiting ${minutesSeconds(wait.waitedSeconds)}`;
   const waitColor = wait.stopped ? theme.colors.mutedLight : wait.free ? theme.colors.green : theme.colors.orange;
 
-  const startAnyway = async () => {
-    setStartingAnyway(true);
-    // No reply in time: the sheet's button frees itself.
-    if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
-    anywayTimerRef.current = setTimeout(endAnyway, ARRIVAL_SEND_LIMIT_MS);
-    try {
-      await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${ride.rideId}`, () => startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current })));
-    } catch (err) {
-      endAnyway();
-      Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
-    }
-  };
+  // WAITING_PRICE off (Timi, 11 Dec 2026)
+  // const startAnyway = async () => {
+  //   setStartingAnyway(true);
+  //   // No reply in time: the sheet's button frees itself.
+  //   if (anywayTimerRef.current) clearTimeout(anywayTimerRef.current);
+  //   anywayTimerRef.current = setTimeout(endAnyway, ARRIVAL_SEND_LIMIT_MS);
+  //   try {
+  //     await sendWithin(sendOnce(anywayPendingRef.current, `anyway:${ride.rideId}`, () => startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current })));
+  //   } catch (err) {
+  //     endAnyway();
+  //     Alert.alert('Error', toUserMessage(err, 'Could not start trip. Please try again.'));
+  //   }
+  // };
 
   return (
     <ArrivalLayer warningUp={arrival.warningUp} warning={arrival.warning}>
@@ -283,8 +291,9 @@ export default function DriverArrivedScreen() {
         <TripProgressBar fillColor={waitColor} label={waitLabel} progress={waitProgress} />
       </View>
 
-      {/* The waiting price: the rider's offer to accept or counter (nothing charged until agreed). */}
+      {/* WAITING_PRICE off (Timi, 11 Dec 2026): the waiting price (accept or counter the rider's offer) is not shown.
       <DriverWaitingDeal nowMs={nowMs} onAnswer={answerWaiting} waiting={waitInfo} />
+      */}
 
       <AppButton title="Start trip" onPress={handleStartTrip} loading={arrival.checking || starting} loadingTitle="Starting…" />
       <TripCodeSheet
@@ -295,6 +304,7 @@ export default function DriverArrivedScreen() {
         onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}
         onStarted={() => setCodeSheetOpen(false)}
       />
+      {/* WAITING_PRICE off (Timi, 11 Dec 2026): the unpaid-waiting question is not asked.
       <WaitingUnpaidSheet
         visible={unpaid !== null}
         minutes={unpaid?.minutes ?? 0}
@@ -303,6 +313,7 @@ export default function DriverArrivedScreen() {
         onYes={() => void startAnyway()}
         onNo={() => { setUnpaid(null); endAnyway(); }}
       />
+      */}
       {waitOverdue ? (
         <AppButton title="Rider didn't show — cancel trip" variant="danger" onPress={handleNoShow} />
       ) : (

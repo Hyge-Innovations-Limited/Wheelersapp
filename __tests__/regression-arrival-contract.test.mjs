@@ -36,16 +36,15 @@ test('contract: ride:arrived / ride:start / groupSeat keep every old field and s
   const s = src('lib/driver-session.tsx');
   assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId, \.\.\.geoPayload\(geo\) \}\)/);
   assert.match(s, /sendEnvelope\('ride:arrived', \{ rideId: seat\.rideId, \.\.\.geoPayload\(options\?\.geo\) \}\)/);
-  // The solo start: old keys still there, canConfirmWaiting and startAnyway untouched, geo the last spread.
+  // The solo start: old keys still there, canConfirmWaiting and startAnyway no longer sent (WAITING_PRICE off, 11 Dec 2026), geo the last spread.
   const solo = s.slice(s.indexOf("sendEnvelope('ride:start', {\n        rideId,"));
   const soloBody = solo.slice(0, solo.indexOf('});'));
-  assert.match(soloBody, /canConfirmWaiting: true/);
-  assert.match(soloBody, /\.\.\.\(options\?\.startAnyway \? \{ startAnyway: true \} : \{\}\)/);
+  assert.doesNotMatch(soloBody.replace(/^\s*\/\/.*$/gm, ''), /canConfirmWaiting|startAnyway/);
   assert.match(soloBody, /\.\.\.geoPayload\(options\?\.geo\),\s*$/);
   const seatStart = s.slice(s.indexOf("sendEnvelope('ride:start', {\n          rideId: seat.rideId"));
   const seatBody = seatStart.slice(0, seatStart.indexOf('});'));
   assert.match(seatBody, /\.\.\.\(tripCode \? \{ tripCode \} : \{\}\)/);
-  assert.match(seatBody, /canConfirmWaiting: true/);
+  assert.doesNotMatch(seatBody.replace(/^\s*\/\/.*$/gm, ''), /canConfirmWaiting|startAnyway/);
   assert.match(seatBody, /\.\.\.geoPayload\(options\?\.geo\),\s*$/);
   // Drop and skip are untouched: no geo.
   assert.doesNotMatch(s.slice(s.indexOf("action === 'drop'"), s.indexOf("action === 'drop'") + 400), /geoPayload/);

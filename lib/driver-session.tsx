@@ -174,12 +174,14 @@ type DriverSessionContextValue = {
   /** The face scan's answer from POST /drivers/face-check: passed or over, the session moves as the socket would. */
   faceScanResult: (rideId: string, answer: FaceScanAnswer) => void;
   /** `tripCode`: the 4 digits the rider gave, when the server asks for them. */
+  // WAITING_PRICE off (Timi, 11 Dec 2026): startAnyway is no longer sent; the option stays for switching back.
   startTrip: (rideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => Promise<void>;
   /** The waiting price (Timi, 16 Nov 2026): accept the rider's price a minute, or counter with another. Throws with the server's words. `rideId`: a group ride's seat (default: the current ride). */
   answerWaiting: (action: 'offer' | 'accept', ngn: number, rideId?: string) => Promise<void>;
   /** Every seat is done but the server's "done" never came: finish the group ride on this phone. */
   finishGroupTrip: () => void;
   /** One rider's seat of a group ride (lib/driver-session.tsx): Arrived, Start with their code, Drop off, or Continue without them. */
+  // WAITING_PRICE off (Timi, 11 Dec 2026): startAnyway is no longer sent; the option stays for switching back.
   groupSeat: (action: GroupSeatAction, seatRideId: string, tripCode?: string, options?: { startAnyway?: boolean; geo?: ArrivalGeo }) => Promise<void>;
   endTrip: (rideId: string) => Promise<void>;
   sendGps: (lat: number, lng: number) => void;
@@ -301,26 +303,27 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      // Waiting time the rider's wallet could not cover: the driver is asked (Yes, start / No). The meter stopped.
-      if (type === 'error' && payload.requestType === 'ride:start' && payload.code === 'WAITING_UNPAID') {
-        const details = (payload.details && typeof payload.details === 'object' ? payload.details : {}) as Record<string, unknown>;
-        const stoppedAt = getString(details.stoppedAt) ?? null;
-        const stoppedAtMs = stoppedAt ? Date.parse(stoppedAt) : NaN;
-        if (Number.isFinite(stoppedAtMs)) {
-          setSession((prev) =>
-            prev.currentRide?.waiting
-              ? { ...prev, currentRide: { ...prev.currentRide, waiting: { ...prev.currentRide.waiting, stoppedAtMs } } }
-              : prev,
-          );
-        }
-        emitStartResult({
-          kind: 'waiting',
-          minutes: typeof details.minutes === 'number' ? details.minutes : 0,
-          amountNgn: typeof details.amountNgn === 'number' ? details.amountNgn : 0,
-          stoppedAt,
-        });
-        return;
-      }
+      // WAITING_PRICE off (Timi, 11 Dec 2026): WAITING_UNPAID is never sent now, so there is no "Yes, start" question.
+      // // Waiting time the rider's wallet could not cover: the driver is asked (Yes, start / No). The meter stopped.
+      // if (type === 'error' && payload.requestType === 'ride:start' && payload.code === 'WAITING_UNPAID') {
+      //   const details = (payload.details && typeof payload.details === 'object' ? payload.details : {}) as Record<string, unknown>;
+      //   const stoppedAt = getString(details.stoppedAt) ?? null;
+      //   const stoppedAtMs = stoppedAt ? Date.parse(stoppedAt) : NaN;
+      //   if (Number.isFinite(stoppedAtMs)) {
+      //     setSession((prev) =>
+      //       prev.currentRide?.waiting
+      //         ? { ...prev, currentRide: { ...prev.currentRide, waiting: { ...prev.currentRide.waiting, stoppedAtMs } } }
+      //         : prev,
+      //     );
+      //   }
+      //   emitStartResult({
+      //     kind: 'waiting',
+      //     minutes: typeof details.minutes === 'number' ? details.minutes : 0,
+      //     amountNgn: typeof details.amountNgn === 'number' ? details.amountNgn : 0,
+      //     stoppedAt,
+      //   });
+      //   return;
+      // }
       // The waiting price moved (the rider's offer, an agreement): the meter's new terms.
       if (type === 'ride:waiting') {
         const waiting = parseWaiting(payload.waiting);
@@ -966,9 +969,10 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         riderId: ride?.riderId ?? '',
         lockedFareNgn: ride?.fareNgn ?? 0,
         ...(tripCode ? { tripCode } : {}),
-        // This app can ask the driver about waiting the rider's wallet could not cover (and "Yes, start").
-        canConfirmWaiting: true,
-        ...(options?.startAnyway ? { startAnyway: true } : {}),
+        // WAITING_PRICE off (Timi, 11 Dec 2026): without canConfirmWaiting the server never stops Start for waiting.
+        // // This app can ask the driver about waiting the rider's wallet could not cover (and "Yes, start").
+        // canConfirmWaiting: true,
+        // ...(options?.startAnyway ? { startAnyway: true } : {}),
         ...geoPayload(options?.geo),
       });
     },
@@ -1296,8 +1300,9 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
           lockedFareNgn: seat.seatPriceNgn,
           paymentMethod: 'WALLET',
           ...(tripCode ? { tripCode } : {}),
-          canConfirmWaiting: true,
-          ...(options?.startAnyway ? { startAnyway: true } : {}),
+          // WAITING_PRICE off (Timi, 11 Dec 2026): see startTrip.
+          // canConfirmWaiting: true,
+          // ...(options?.startAnyway ? { startAnyway: true } : {}),
           ...geoPayload(options?.geo),
         });
       } else if (action === 'drop') {

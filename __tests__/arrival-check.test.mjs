@@ -224,7 +224,8 @@ test('wiring: both messages carry the fields; every send point asks first; face 
   const arr = src('app/driver/arrived.tsx');
   assert.match(arr, /arrival\.check\(\s*ride\.pickup,\s*async \(geo\) => \{/);
   assert.ok(arr.includes('onSubmit={(code) => startTrip(ride.rideId, code || undefined, { geo: startGeoRef.current })}'));
-  assert.ok(arr.includes('() => startTrip(ride.rideId, undefined, { startAnyway: true, geo: startGeoRef.current })));'));
+  // WAITING_PRICE off (11 Dec 2026): no "Yes, start" send is live any more.
+  assert.doesNotMatch(arr.replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, ''), /startAnyway/);
   assert.match(arr, /loading=\{arrival\.checking \|\| starting\}/);
   assert.match(nav, /loading=\{arrival\.checking\}/);
   assert.doesNotMatch(arr + src('app/driver/group-trip.tsx') + src('lib/use-arrival-guard.tsx'), /arrival\.closed|waitForWarningClosed|codeSheetKey|codeKey/);
@@ -474,15 +475,11 @@ test('wiring round 9: L1 geo stored first, M2 unfocused never shows, H1 Start tr
   const a = src('app/driver/arrived.tsx');
   assert.match(a, /onGeo: \(geo\) => \{ startGeoRef\.current = geo; \}/);
   assert.match(a, /loading=\{arrival\.checking \|\| starting\} loadingTitle="Starting…"/);
-  assert.match(a, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
-  assert.match(a, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
-  assert.match(a, /await sendWithin\(sendOnce\(anywayPendingRef\.current, `anyway:\$\{ride\.rideId\}`, \(\) => startTrip\(ride\.rideId, undefined, \{ startAnyway: true/);
-  assert.match(a, /result\.kind === 'refused'\) endAnyway\(\)/);
-  assert.match(a, /result\.kind === 'started'\) \{\s*setUnpaid\(null\);\s*endAnyway\(\)/);
+  // WAITING_PRICE off (11 Dec 2026): the unpaid sheet and "Yes, start" are commented out, on both screens.
+  const live = (t) => t.replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  assert.doesNotMatch(live(a), /setUnpaid|endAnyway|WaitingUnpaidSheet|DriverWaitingDeal/);
   const gt = src('app/driver/group-trip.tsx');
-  assert.match(gt, /onNo=\{\(\) => \{ setUnpaid\(null\); endAnyway\(\); \}\}/);
-  assert.match(gt, /setTimeout\(endAnyway, ARRIVAL_SEND_LIMIT_MS\)/);
-  assert.match(gt, /await sendWithin\(sendOnce\(anywayPendingRef\.current, `anyway:\$\{seat\.rideId\}`, \(\) => groupSeat\('start'/);
+  assert.doesNotMatch(live(gt), /setUnpaid|endAnyway|WaitingUnpaidSheet|DriverWaitingDeal/);
   assert.match(gt, /onGeo: \(geo\) => \{ startGeoRef\.current\[seat\.rideId\] = geo; \}/);
   assert.match(gt, /onStale: seatChanged/);
 });
