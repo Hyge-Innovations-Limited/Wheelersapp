@@ -70,4 +70,6 @@ test('the driver Withdraw screen loads the whole list too, shows marks, and can 
   assert.match(screen, /searchBanks\(banks, bankQuery\)/);
   assert.match(screen, /<BankMark code=\{item\.code\} name=\{item\.name\} size=\{36\} \/>/);
   assert.match(screen, /onPress=\{\(\) => void bankList\.refresh\(\)\}/);
+  // An empty answer is not kept for 7 days: it is a failed load, so Try again shows.
+  assert.match(screen, /if \(!res\.items\.length\) throw new Error/);
 });

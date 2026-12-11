@@ -119,7 +119,11 @@ export default function DriverWithdrawScreen() {
   const bankList = useCachedQuery<WithdrawalBankNetwork[]>({
     key: 'banks:all',
     fetcher: (accessToken) =>
-      getWithdrawalBankNetworks({ accessToken, country: 'NG', limit: 1000 }).then((res) => res.items),
+      getWithdrawalBankNetworks({ accessToken, country: 'NG', limit: 1000 }).then((res) => {
+        // An empty list is a failed load: not kept for a week, and the picker offers Try again.
+        if (!res.items.length) throw new Error('No banks came back.');
+        return res.items;
+      }),
     staleMs: 7 * 24 * 60 * 60 * 1000,
   });
   const banks = bankList.data ?? [];
