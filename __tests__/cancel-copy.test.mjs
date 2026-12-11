@@ -201,5 +201,7 @@ test('unassigned and default-ignorable code points cannot reset the mark count o
     assert.equal(out.length, 4);
   }
   for (const reason of ['⁥', '￰￰', '\u{E0080}']) assert.equal(body(reason), quiet);
+  // U+1FAE9 is Unicode 16: Node knows it, the phone's Hermes calls it unassigned. Only __tests__/cancel-copy-hermes.test.mjs can catch that.
+  assert.equal(said('\u{1FAE9} sorry'), '\u{1FAE9} sorry');
   assert.equal(said('mo ẹ̀ \u{1F468}‍\u{1F469}‍\u{1F467} \u{1F1F3}\u{1F1EC} \u{1F44D}\u{1F3FD} 1️⃣ مرحبا'), 'mo ẹ̀ \u{1F468}‍\u{1F469}‍\u{1F467} \u{1F1F3}\u{1F1EC} \u{1F44D}\u{1F3FD} 1️⃣ مرحبا');
 });

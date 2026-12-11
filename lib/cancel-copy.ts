@@ -26,7 +26,7 @@ function cleanReason(raw: string): string {
     .replace(/[“”„‟″‶«»〝〞〟＂"❝❞〃ʺ״🙶🙷🙸]/gu, "'")
     .replace(/[\u115F\u1160\u3164\uFFA0\u2800]/gu, ' ')
     .replace(/(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D|\u200D(?!\p{Extended_Pictographic})|(?!\u200D)[\p{Cc}\p{Cf}]/gu, (c) => (/\s/u.test(c) ? ' ' : ''))
-    .replace(/(?![\u200D\p{M}])[\p{Cn}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .replace(/(?![\u200D\p{M}\p{Extended_Pictographic}])[\p{Cn}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/(\p{M}{3})\p{M}+/gu, '$1')
     .replace(/(^|\s)\p{M}+/gu, '$1')
     .replace(/\s+/gu, ' ')
