@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import { targetAuthRole } from "@/lib/app-variant";
 import type { TripDetails } from "@/lib/trip-details";
 import { fetchJsonWithin, NoAnswerError } from "@/lib/request-time-limit";
+import type { KycPhotoIds, KycPhotoImages } from "@/lib/kyc-photos";
 
 function getExpoDevServerHost(): string | null {
   const hostUri = Constants.expoConfig?.hostUri;
@@ -1755,13 +1756,29 @@ export async function checkSession(accessToken: string): Promise<{ ok: boolean }
   });
 }
 
+/**
+ * One photo of the application, sent on its own (lib/kyc-photos.ts): the id
+ * the server answers goes with Submit in place of the photo. A server from
+ * before this answers 404.
+ */
+export async function uploadDriverKycPhoto(input: {
+  accessToken: string;
+  part: "licence" | "selfie" | "vehicle";
+  image: string;
+}): Promise<{ photo: string }> {
+  return postJson<{ photo: string }>(
+    "/drivers/kyc/photo",
+    { part: input.part, image: input.image },
+    { accessToken: input.accessToken, fallbackError: "That photo was not sent. Please try again." },
+  );
+}
+
 export async function submitDriverKyc(input: {
   accessToken: string;
-  licenceImage: string;
-  selfieImage: string;
+  /** The ids of photos sent one by one, or the photos themselves (base64, for a server from before /drivers/kyc/photo). Sent as they are. */
+  photos: KycPhotoIds | KycPhotoImages;
   /** How the selfie was taken: with the face check passed, without it, or on a phone without it. */
   selfieCheck?: "passed" | "skipped" | "unavailable";
-  vehicleImages: string[];
   vehicleMake: string;
   vehicleModel: string;
   vehiclePlate: string;
@@ -1779,10 +1796,8 @@ export async function submitDriverKyc(input: {
       legalName: input.legalName,
       licenceNumber: input.licenceNumber,
       licenceExpiresOn: input.licenceExpiresOn,
-      licenceImage: input.licenceImage,
-      selfieImage: input.selfieImage,
+      ...input.photos,
       ...(input.selfieCheck ? { selfieCheck: input.selfieCheck } : {}),
-      vehicleImages: input.vehicleImages,
       vehicleMake: input.vehicleMake,
       vehicleModel: input.vehicleModel,
       vehiclePlate: input.vehiclePlate,
@@ -1807,6 +1822,10 @@ export async function resubmitDriverKyc(input: {
   selfieImage?: string;
   selfieCheck?: "passed" | "skipped" | "unavailable";
   vehicleImages?: string[];
+  /** Ids of photos sent one by one (uploadDriverKycPhoto), in place of the photos themselves. */
+  licencePhoto?: string;
+  selfiePhoto?: string;
+  vehiclePhotos?: string[];
   vehicleMake?: string;
   vehicleModel?: string;
   vehiclePlate?: string;

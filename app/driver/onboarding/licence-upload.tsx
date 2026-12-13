@@ -25,7 +25,7 @@ export default function LicenceUploadScreen() {
   async function pickImage() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.7,
+      quality: 0.5,
       allowsEditing: true,
     });
 
@@ -41,7 +41,7 @@ export default function LicenceUploadScreen() {
     if (!permission.granted) return;
 
     const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
+      quality: 0.5,
       allowsEditing: true,
     });
 

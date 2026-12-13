@@ -52,7 +52,7 @@ export default function VehiclePhotosScreen() {
     }
 
     const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
+      quality: 0.5,
       allowsEditing: false,
     });
 
@@ -66,7 +66,7 @@ export default function VehiclePhotosScreen() {
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.7,
+      quality: 0.5,
       allowsMultipleSelection: true,
       selectionLimit: MAX_PHOTOS - photos.length,
     });

@@ -61,7 +61,7 @@ export default function FaceVerificationScreen() {
     }
     setTaking(true);
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.7, shutterSound: false });
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.5, shutterSound: false });
       if (photo?.uri) {
         setPhotoUri(photo.uri);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
