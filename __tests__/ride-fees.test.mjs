@@ -55,7 +55,8 @@ test('a ride agreed before the change: booking fee first, then 4% and 7.5% of th
   assert.equal(pricingVersionOf(4), 4);
   assert.equal(pricingVersionOf(5), 5);
   assert.equal(pricingVersionOf('5'), 5);
-  assert.equal(pricingVersionOf(6), 5, 'a newer version than this app knows is priced as the newest it does, never as version 1');
+  assert.equal(pricingVersionOf(6), 6, 'the Ride bonus version');
+  assert.equal(pricingVersionOf(7), 5, 'a newer version than this app knows is priced as version 5, never as version 1 or the bonus');
 });
 
 test('per km is the trip fare over the distance, and moves with the price', () => {
@@ -147,4 +148,25 @@ test('rides agreed before version 5 keep their sums, and each version names its 
   assert.equal(commissionPercentOf(3), '5');
   assert.equal(commissionPercentOf(2), '10');
   assert.equal(commissionPercentOf(1), '4');
+});
+
+// Version 6, the Ride bonus (Timi, 15 Dec 2026): mirrors the server's calculateRideFees(fare, 6).
+test('version 6: a ₦3,300 ride is 3,000 − 150 commission − 30 levy + 300 Ride bonus = ₦3,120, no VAT or WhatsApp fee', () => {
+  const f = rideFees(3300, 6);
+  assert.equal(f.tripFareNgn, 3000);
+  assert.equal(f.commissionNgn, 150);
+  assert.equal(f.stateLevyNgn, 30);
+  assert.equal(f.rideBonusNgn, 300);
+  assert.equal(f.vatNgn, 0);
+  assert.equal(f.whatsappFeeNgn, 0);
+  assert.equal(f.bookingFeeNgn, 0);
+  assert.equal(f.driverPayoutNgn, 3120);
+  assert.equal(commissionPercentOf(6), '5');
+  for (const fare of [0, 10, 300, 2600, 4150, 8450, 47250]) {
+    const g = rideFees(fare, 6);
+    assert.ok(g.driverPayoutNgn >= 0, `never below zero at ${fare}`);
+    assert.equal(Math.round((g.driverPayoutNgn + g.commissionNgn + g.stateLevyNgn) * 100) / 100, fare, `adds up at ${fare}`);
+  }
+  assert.equal(rideFees(3300, 5).driverPayoutNgn, 2640, 'version 5 does not move');
+  assert.equal(rideFees(3300, 5).rideBonusNgn, 0);
 });

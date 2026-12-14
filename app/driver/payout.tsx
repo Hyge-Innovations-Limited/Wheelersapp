@@ -119,13 +119,21 @@ export default function DriverPayoutScreen() {
         {/* Every line from what the rider paid down to what the driver gets, nothing in small print. */}
         <View style={styles.riderPaidRow}>
           <AppText variant="bodySmall" color={theme.colors.muted}>
-            Rider paid
+            {fees.pricingVersion === 6 ? 'Trip fare' : 'Rider paid'}
           </AppText>
           <AppText variant="monoLarge" color={theme.colors.green} numberOfLines={1} style={styles.rowValue}>
-            {formatNgn(grossFare)}
+            {formatNgn(fees.pricingVersion === 6 ? fees.tripFareNgn : grossFare)}
           </AppText>
         </View>
-        {fees.pricingVersion === 4 || fees.pricingVersion === 5 ? (
+        {fees.pricingVersion === 6 ? (
+          <>
+            {/* Ride bonus (Timi, 15 Dec 2026): 5% commission, VAT struck through and not taken, no WhatsApp fee, the ₦300 back as a bonus. */}
+            <SummaryRow color={theme.colors.danger} label={`Commission · ${commissionPercentOf(fees.pricingVersion)}%`} value={`-${formatNgn(fees.commissionNgn)}`} />
+            <SummaryRow struck label="VAT · 7.5%" value={`-${formatNgn(Math.round(fees.tripFareNgn * 0.075 * 100) / 100)}`} />
+            <SummaryRow color={theme.colors.danger} label="State levy" value={`-${formatNgn(fees.stateLevyNgn)}`} />
+            <SummaryRow color={theme.colors.green} label="Ride bonus" value={`+${formatNgn(fees.rideBonusNgn)}`} />
+          </>
+        ) : fees.pricingVersion === 4 || fees.pricingVersion === 5 ? (
           <>
             <SummaryRow color={theme.colors.danger} label="WhatsApp fee" value={`-${formatNgn(fees.whatsappFeeNgn)}`} />
             <SummaryRow color={theme.colors.danger} label="VAT · 7.5%" value={`-${formatNgn(fees.vatNgn)}`} />
@@ -229,19 +237,23 @@ function SummaryRow({
   label,
   value,
   color = theme.colors.black,
+  struck = false,
 }: {
   label: string;
   value: string;
   color?: string;
+  /** A line shown but not taken: one line through the whole row, and it is not in the total. */
+  struck?: boolean;
 }) {
   return (
-    <View style={styles.row}>
+    <View style={styles.row} accessibilityLabel={struck ? `${label} ${value}, not taken` : undefined}>
       <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={2}>
         {label}
       </AppText>
-      <AppText variant="mono" color={color} numberOfLines={1} style={styles.rowValue}>
+      <AppText variant="mono" color={struck ? theme.colors.muted : color} numberOfLines={1} style={styles.rowValue}>
         {value}
       </AppText>
+      {struck ? <View pointerEvents="none" style={styles.strike} /> : null}
     </View>
   );
 }
@@ -296,6 +308,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: theme.spacing.md,
+  },
+  strike: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '50%',
+    height: 1.5,
+    backgroundColor: theme.colors.muted,
   },
   rowValue: {
     flexShrink: 0,

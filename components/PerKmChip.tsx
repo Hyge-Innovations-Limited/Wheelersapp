@@ -61,7 +61,16 @@ export function PerKmChip({ priceNgn, distanceKm, pricingVersion = 1, compact = 
               <Ionicons name="close" size={18} color={theme.colors.muted} />
             </Pressable>
           </View>
-          {pricingVersion >= 4 ? (
+          {pricingVersion === 6 ? (
+            <>
+              <AppText variant="caption" color={theme.colors.muted}>
+                {naira(priceNgn)} − {naira(fees.rideBonusNgn)} = {naira(share)} trip fare
+              </AppText>
+              <AppText variant="caption" color={theme.colors.muted}>
+                {naira(share)} − {naira(fees.commissionNgn)} commission − {naira(fees.stateLevyNgn)} levy + {naira(fees.rideBonusNgn)} Ride bonus = {naira(fees.driverPayoutNgn)} for you
+              </AppText>
+            </>
+          ) : pricingVersion >= 4 ? (
             <>
               <AppText variant="caption" color={theme.colors.muted}>
                 {naira(priceNgn)} − {naira(fees.whatsappFeeNgn)} WhatsApp fee = {naira(share)}
