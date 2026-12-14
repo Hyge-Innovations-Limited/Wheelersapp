@@ -52,7 +52,8 @@ export function isResumable(pathname: string, side: ResumeSide): boolean {
  * the ordinary way.
  */
 export async function rememberPlace(pathname: string, params: Record<string, unknown>, side: ResumeSide, now = Date.now()): Promise<void> {
-  if (STARTING.has(pathname)) return;
+  // An invite link (/join/CODE) is passed through on the way in, like the splash: it may have just set the place.
+  if (STARTING.has(pathname) || pathname.startsWith("/join/")) return;
   try {
     if (!isResumable(pathname, side)) {
       await AsyncStorage.removeItem(KEY);

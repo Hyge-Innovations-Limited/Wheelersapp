@@ -122,7 +122,8 @@ function ThemedLayout() {
     return () => setPushFallbackNavigator(null);
   }, []);
   useEffect(() => {
-    if (pathname === "/" || pathname === "/splash") return;
+    // An invite link (/join/CODE) only passes through to the splash: like it, no reason to let go of a held tap.
+    if (pathname === "/" || pathname === "/splash" || pathname.startsWith("/join/")) return;
     releasePushHoldAndNavigate();
     // The net under transitionEnd: the launch splash never stays over a screen that is there.
     const timer = setTimeout(launchArrived, 2500);
@@ -141,7 +142,7 @@ function ThemedLayout() {
         // which left the JS splash route showing through for the length of the slide.
         screenListeners={({ route }) => ({
           transitionEnd: (event) => {
-            if (event.data.closing || route.name === "index" || route.name === "splash") return;
+            if (event.data.closing || route.name === "index" || route.name === "splash" || route.name.startsWith("join/")) return;
             void SplashScreen.hideAsync().catch(() => undefined);
             launchArrived();
           },

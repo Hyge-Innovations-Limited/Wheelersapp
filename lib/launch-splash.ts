@@ -47,6 +47,11 @@ export function launchArrived(): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** The launch has arrived: the app was already open (an invite link tapped while it ran). */
+export function hasLaunchArrived(): boolean {
+  return arrived;
+}
+
 /** Called at once when it has already arrived. */
 export function onLaunchArrived(listener: () => void): () => void {
   if (arrived) {

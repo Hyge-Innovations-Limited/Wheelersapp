@@ -106,6 +106,8 @@ export interface ReferralSummaryResponse {
   /** Opens a chat with the Wheelers bot with the code already typed: what the QR code holds. Absent on older servers. */
   shareLink?: string | null;
   shareMessage?: string | null;
+  /** app.wheelersng.com/join/CODE: opens the Wheelers app with the code, not WhatsApp. What the rider app shares. Absent on older servers. */
+  appLink?: string | null;
   /** Someone else's code is already on this account (one per person). Absent on older servers. */
   hasAppliedCode?: boolean;
 }
@@ -916,9 +918,9 @@ export interface ReferralFriend {
   firstRideId: string | null;
 }
 
-/** The people who joined with your code, newest first (the last 30). */
-export async function listReferralFriends(input: { accessToken: string }): Promise<{ items: ReferralFriend[] }> {
-  return getJson<{ items: ReferralFriend[] }>("/referrals/me/referrals", {
+/** The people who joined with your code, newest first: the last 30, or everyone with `all` (an older server still sends 30). */
+export async function listReferralFriends(input: { accessToken: string; all?: boolean }): Promise<{ items: ReferralFriend[] }> {
+  return getJson<{ items: ReferralFriend[] }>(input.all ? "/referrals/me/referrals?all=1" : "/referrals/me/referrals", {
     accessToken: input.accessToken,
     fallbackError: "Could not load the people you invited.",
   });
@@ -928,7 +930,7 @@ export async function listReferralFriends(input: { accessToken: string }): Promi
 export async function setReferralCode(input: {
   accessToken: string;
   code: string;
-}): Promise<{ code: string; shareLink: string | null; shareMessage: string | null }> {
+}): Promise<{ code: string; shareLink: string | null; shareMessage: string | null; appLink?: string | null }> {
   return requestJson("PUT", "/referrals/me/code", {
     accessToken: input.accessToken,
     body: { code: input.code },

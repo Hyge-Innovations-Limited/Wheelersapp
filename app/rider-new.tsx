@@ -1,6 +1,6 @@
 import { riderProfileChanged } from "@/lib/rider-profile";
 import { Redirect } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { BrandLogo } from "@/components/brand-logo";
@@ -11,6 +11,7 @@ import { isDriverApp, publicEntryRoute } from "@/lib/app-variant";
 import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import { REFERRAL_CODE_MIN, addReferralAtSignUp, tidyReferralCode } from "@/lib/referral-entry";
+import { forgetInviteCode, readInviteCode } from "@/lib/referral-invite";
 import { looksLikeEmail } from "@/lib/rider-sign-in";
 import { clearNameNeeded } from "@/lib/rider-sign-in-state";
 import { useGoHome } from "@/hooks/use-go-home";
@@ -34,6 +35,17 @@ export default function RiderNewScreen() {
   const [ninError, setNinError] = useState<string | null>(null);
     const [referral, setReferral] = useState("");
   const [referralError, setReferralError] = useState<string | null>(null);
+
+  // Opened from a friend's invite link: their code is typed for them (still theirs to change or clear).
+  useEffect(() => {
+    let live = true;
+    void readInviteCode().then((invite) => {
+      if (live && invite) setReferral((typed) => typed || invite);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   if (isDriverApp) {
     return <Redirect href={publicEntryRoute} />;
@@ -85,6 +97,7 @@ export default function RiderNewScreen() {
         email: typedEmail || undefined,
       });
       await clearNameNeeded();
+      await forgetInviteCode();
       riderProfileChanged();
       goHome();
     } catch (failure) {

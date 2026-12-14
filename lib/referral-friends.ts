@@ -14,11 +14,11 @@ export const friendHasRidden = (friend: ReferralFriend) => friend.status === "QU
 export const joinedOn = (friend: ReferralFriend) =>
   new Date(friend.appliedAt).toLocaleDateString("en-NG", { day: "numeric", month: "short" });
 
-/** The people who joined with your code, kept a minute like the summary. */
-export function useReferralFriends() {
+/** The people who joined with your code, kept a minute like the summary: the last 30, or everyone with `all`. */
+export function useReferralFriends(all = false) {
   return useCachedQuery<{ items: ReferralFriend[] }>({
-    key: "referral.friends",
-    fetcher: (accessToken) => listReferralFriends({ accessToken }),
+    key: all ? "referral.friends.all" : "referral.friends",
+    fetcher: (accessToken) => listReferralFriends({ accessToken, all }),
     staleMs: 60_000,
     enabled: isBackendConfigured(),
   });

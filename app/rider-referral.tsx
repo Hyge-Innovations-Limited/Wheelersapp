@@ -1,8 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
-import { Alert, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Pressable, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
 import QRCodeStyled from "react-native-qrcode-styled";
 
 import { RBack, RButton, RCard, RInput, RLink, RScreen, RText, naira, rider } from "@/components/rider/kit";
@@ -12,6 +12,7 @@ import {
   getReferralSummary,
   isBackendConfigured,
   setReferralCode,
+  type ReferralFriend,
   type ReferralSummaryResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -19,18 +20,29 @@ import { useCachedQuery } from "@/lib/cached-query";
 import { toUserMessage } from "@/lib/error-messages";
 import { referralRefusal, tidyReferralCode } from "@/lib/referral-entry";
 import { friendHasRidden, joinedCount, joinedOn, useReferralFriends } from "@/lib/referral-friends";
+import { forgetInviteCode, inviteLinkOf, inviteShareText, readInviteCode } from "@/lib/referral-invite";
 
 const { colors, fonts } = rider;
 const tidyCode = tidyReferralCode;
 
+type Filter = "all" | "rode" | "waiting";
+const FILTERS: { id: Filter; title: string }[] = [
+  { id: "all", title: "All" },
+  { id: "rode", title: "Rode" },
+  { id: "waiting", title: "Not yet" },
+];
+/** Friends shown at first, and how many more each "Show more" adds. */
+const FIRST_SHOWN = 10;
+const MORE_SHOWN = 20;
+
 /**
- * Invite friends: a box to add a code someone gave them (first, until one is
- * on the account: it is what most people open this screen for); the code the
- * rider creates for themselves, then its link and QR code to share; and the
- * people who joined with it. Nobody is paid for it, and nobody is handed a
- * code. Creating one asks
- * first, because it is theirs for good: a friend's code typed into the
- * wrong box would otherwise become their own.
+ * Invite friends (Timi, 14 Dec 2026): the rider's own code with its link, which
+ * opens the Wheelers app (app.wheelersng.com/join/CODE), not WhatsApp; then
+ * everyone who joined with it, and whether they have ridden. A friend's code
+ * goes in "Got a code from a friend?": first while the rider has no code of
+ * their own, under the list once they have. Nobody is paid for it. Creating a
+ * code asks first, because it is theirs for good: a friend's code typed into
+ * the wrong box would otherwise become their own.
  */
 export default function RiderReferralScreen() {
   const { getAccessToken } = useAuth();
@@ -40,13 +52,17 @@ export default function RiderReferralScreen() {
     staleMs: 60_000,
     enabled: isBackendConfigured(),
   });
-  const friends = useReferralFriends();
+  const friends = useReferralFriends(true);
 
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [showQr, setShowQr] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [shown, setShown] = useState(FIRST_SHOWN);
 
   // Adding a code someone gave you.
   const [friendCode, setFriendCode] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [added, setAdded] = useState(false);
@@ -57,10 +73,36 @@ export default function RiderReferralScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const code = summary?.code ?? "";
-  const link = summary?.shareLink ?? "";
+  const link = inviteLinkOf(summary);
   const hasFriendCode = added || summary?.hasAppliedCode === true;
   // Loaded, and no code yet: they create one before there is anything to share.
   const creating = Boolean(summary) && !code;
+
+  // Opened from a friend's invite link: their code waits in the box, ready to add.
+  useEffect(() => {
+    if (!summary) return;
+    let live = true;
+    void readInviteCode().then((invite) => {
+      if (!live || !invite) return;
+      if (summary.hasAppliedCode) {
+        void forgetInviteCode();
+        return;
+      }
+      setFriendCode((typed) => typed || invite);
+      setAddOpen(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [summary]);
+
+  const joined = summary ? joinedCount(summary) : 0;
+  const rode = summary?.qualifiedReferrals ?? 0;
+  const items = useMemo(() => friends.data?.items ?? [], [friends.data]);
+  const listed = useMemo(
+    () => items.filter((friend) => (filter === "all" ? true : filter === "rode" ? friendHasRidden(friend) : !friendHasRidden(friend))),
+    [items, filter],
+  );
 
   async function token(): Promise<string> {
     const accessToken = await getAccessTokenWithRetry(getAccessToken);
@@ -88,10 +130,7 @@ export default function RiderReferralScreen() {
 
   async function share() {
     if (!code) return;
-    const message = link
-      ? `Ride with Wheelers on WhatsApp and name your own price. Tap to start with my code ${code}: ${link}`
-      : `Ride with Wheelers and name your own price. Use my referral code ${code}.`;
-    await Share.share({ message }).catch(() => undefined);
+    await Share.share({ message: inviteShareText(code, link) }).catch(() => undefined);
   }
 
   async function addFriendCode() {
@@ -103,6 +142,7 @@ export default function RiderReferralScreen() {
       await applyReferralCode({ accessToken: await token(), code: entered });
       setAdded(true);
       setFriendCode("");
+      void forgetInviteCode();
       void refresh();
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : "";
@@ -110,6 +150,7 @@ export default function RiderReferralScreen() {
         // One is on the account already: nothing to fix.
         setAdded(true);
         setFriendCode("");
+        void forgetInviteCode();
         void refresh();
         return;
       }
@@ -149,6 +190,35 @@ export default function RiderReferralScreen() {
     }
   }
 
+  const friendCodeBox = (
+    <RCard style={styles.block}>
+      <RInput
+        autoCapitalize="characters"
+        autoCorrect={false}
+        error={addError}
+        label="Got a code from a friend or a driver?"
+        maxLength={12}
+        onChangeText={(value) => {
+          setFriendCode(tidyCode(value));
+          setAddError(null);
+        }}
+        onSubmitEditing={() => void addFriendCode()}
+        placeholder="Enter their code"
+        returnKeyType="done"
+        valid={tidyCode(friendCode).length >= 4}
+        value={friendCode}
+      />
+      <RButton
+        disabled={tidyCode(friendCode).length < 4}
+        loading={adding}
+        onPress={() => void addFriendCode()}
+        size="md"
+        title="Add code"
+        variant="dark"
+      />
+    </RCard>
+  );
+
   return (
     <RScreen
       bounces
@@ -170,54 +240,66 @@ export default function RiderReferralScreen() {
         </RText>
       </View>
 
-      {/* A friend's code first, until one is on the account: what most people come here for. */}
-      {!hasFriendCode ? (
-        <RCard style={styles.block}>
-          <RInput
-            autoCapitalize="characters"
-            autoCorrect={false}
-            error={addError}
-            label="Got a code from a friend or a driver?"
-            maxLength={12}
-            onChangeText={(value) => {
-              setFriendCode(tidyCode(value));
-              setAddError(null);
-            }}
-            onSubmitEditing={() => void addFriendCode()}
-            placeholder="Enter their code"
-            returnKeyType="done"
-            valid={tidyCode(friendCode).length >= 4}
-            value={friendCode}
-          />
-          <RButton
-            disabled={tidyCode(friendCode).length < 4}
-            loading={adding}
-            onPress={() => void addFriendCode()}
-            size="md"
-            title="Add code"
-            variant="dark"
-          />
-        </RCard>
-      ) : null}
+      {/* No code of their own yet: a friend's code first, what most people come here for. */}
+      {creating && !hasFriendCode ? friendCodeBox : null}
 
       {creating ? (
-        <RCard style={styles.codeCard} tone="ink">
-          <RText color={colors.orange} variant="heading">
-            Create your own code
-          </RText>
-          <RText color={colors.onInkMuted} variant="small">
-            For inviting friends: your name, your nickname, anything they will remember.
-          </RText>
-        </RCard>
+        <>
+          <RCard style={styles.codeCard} tone="ink">
+            <RText color={colors.orange} variant="heading">
+              Create your code
+            </RText>
+            <RText color={colors.onInkMuted} variant="small">
+              {"Your name or nickname. It can't be changed later."}
+            </RText>
+          </RCard>
+          <RCard style={styles.block} tone="outline">
+            <RInput
+              autoCapitalize="characters"
+              autoCorrect={false}
+              error={saveError}
+              hint="4 to 12 letters or numbers."
+              label="Your code"
+              maxLength={12}
+              onChangeText={(value) => {
+                setWanted(tidyCode(value));
+                setSaveError(null);
+              }}
+              onSubmitEditing={confirmOwnCode}
+              placeholder="TIMI"
+              returnKeyType="done"
+              valid={tidyCode(wanted).length >= 4}
+              value={wanted}
+            />
+            <RButton
+              disabled={tidyCode(wanted).length < 4}
+              loading={saving}
+              onPress={confirmOwnCode}
+              size="md"
+              title="Create my code"
+              variant="dark"
+            />
+          </RCard>
+        </>
       ) : (
         <RCard style={styles.codeCard} tone="ink">
           <RText color={colors.onInkMuted} variant="small">
-            Your referral code
+            Your code
           </RText>
           <Text adjustsFontSizeToFit maxFontSizeMultiplier={1.1} numberOfLines={1} selectable style={styles.code}>
             {code || (loading ? "…" : "Not available")}
           </Text>
-          <View style={styles.codeActions}>
+          {link ? (
+            <Pressable accessibilityHint="Copies your link" accessibilityRole="button" hitSlop={4} onPress={() => void copy("link")}>
+              <RText color={colors.onInkMuted} numberOfLines={1} variant="small">
+                {copied === "link" ? "Link copied" : "Link: "}
+                {copied === "link" ? null : (
+                  <Text style={styles.linkText}>{link.replace(/^https?:\/\//, "")}</Text>
+                )}
+              </RText>
+            </Pressable>
+          ) : null}
+          <View style={styles.row}>
             <RButton disabled={!code} onPress={() => void share()} size="md" style={styles.flex} title="Share" />
             <RButton
               disabled={!code}
@@ -228,43 +310,18 @@ export default function RiderReferralScreen() {
               variant="onInk"
             />
           </View>
+          {link ? (
+            <RLink
+              color={colors.onInkMuted}
+              onPress={() => setShowQr((open) => !open)}
+              style={styles.centerSelf}
+              title={showQr ? "Hide QR code" : "Show QR code"}
+            />
+          ) : null}
         </RCard>
       )}
 
-      {creating ? (
-        <RCard style={styles.block} tone="outline">
-          <RInput
-            autoCapitalize="characters"
-            autoCorrect={false}
-            error={saveError}
-            hint="4 to 12 letters or numbers. It can't be changed later."
-            label="Your own code"
-            maxLength={12}
-            onChangeText={(value) => {
-              setWanted(tidyCode(value));
-              setSaveError(null);
-            }}
-            onSubmitEditing={confirmOwnCode}
-            placeholder="TIMI"
-            returnKeyType="done"
-            valid={tidyCode(wanted).length >= 4}
-            value={wanted}
-          />
-          <View style={styles.row}>
-            <RButton
-              disabled={tidyCode(wanted).length < 4}
-              loading={saving}
-              onPress={confirmOwnCode}
-              size="md"
-              style={styles.flex}
-              title="Create my code"
-              variant="dark"
-            />
-          </View>
-        </RCard>
-      ) : null}
-
-      {link ? (
+      {link && showQr ? (
         <RCard style={styles.qrCard}>
           <View
             accessibilityLabel={`QR code for your referral code ${code}`}
@@ -273,30 +330,15 @@ export default function RiderReferralScreen() {
             <QRCodeStyled color={colors.ink} data={link} padding={12} pieceSize={5} style={styles.qr} />
           </View>
           <RText color={colors.muted} style={styles.center} variant="small">
-            A friend scans this with their camera: it opens WhatsApp with your code typed, ready to send to Wheelers.
+            A friend scans this to open Wheelers with your code.
           </RText>
-          <RLink
-            color={colors.orangeText}
-            onPress={() => void copy("link")}
-            title={copied === "link" ? "Link copied" : "Copy link"}
-          />
-        </RCard>
-      ) : null}
-
-      {hasFriendCode ? (
-        <RCard style={styles.block}>
-          <View style={styles.doneRow}>
-            <Ionicons color={colors.green} name="checkmark-circle" size={22} />
-            <RText style={styles.flex} variant="bodyBold">
-              A referral code is on your account.
-            </RText>
-          </View>
         </RCard>
       ) : null}
 
       <View style={styles.stats}>
-        <Stat label="Friends joined" value={summary ? String(joinedCount(summary)) : "…"} tone="ink" />
-        <Stat label="Friends who rode" value={summary ? String(summary.qualifiedReferrals) : "…"} />
+        <Stat label="Joined" value={summary ? String(joined) : "…"} />
+        <Stat label="Rode" tone="green" value={summary ? String(rode) : "…"} />
+        <Stat label="Not yet" value={summary ? String(Math.max(0, joined - rode)) : "…"} />
       </View>
       {/* Cashback given before referrals stopped paying stays to spend: shown only while there is some. */}
       {summary && summary.availableCashbackNgn > 0 ? (
@@ -305,72 +347,164 @@ export default function RiderReferralScreen() {
         </RText>
       ) : null}
 
-      {friends.data && friends.data.items.length > 0 ? (
-        <RCard style={styles.block}>
-          <RText variant="label">PEOPLE YOU INVITED</RText>
-          {friends.data.items.map((friend) => (
-            <View key={friend.id} style={styles.friend}>
-              <Ionicons
-                color={friendHasRidden(friend) ? colors.green : colors.muted}
-                name={friendHasRidden(friend) ? "checkmark-circle" : "time-outline"}
-                size={20}
-              />
-              <RText numberOfLines={1} style={styles.flex} variant="bodyBold">
-                {friend.referredUser}
+      <View style={styles.listHead}>
+        <RText accessibilityRole="header" variant="bodyBold">
+          People you invited
+        </RText>
+        {summary ? (
+          <RText color={colors.muted} variant="small">
+            {joined}
+          </RText>
+        ) : null}
+      </View>
+
+      {items.length > 0 ? (
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {FILTERS.map((option) => {
+            const on = option.id === filter;
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                hitSlop={4}
+                key={option.id}
+                onPress={() => {
+                  setFilter(option.id);
+                  setShown(FIRST_SHOWN);
+                }}
+                style={[styles.tab, on ? styles.tabOn : null]}>
+                <Text maxFontSizeMultiplier={1.2} style={[styles.tabText, on ? styles.tabTextOn : null]}>
+                  {option.title}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <RCard style={styles.list}>
+        {items.length === 0 ? (
+          friends.loading && !friends.data ? (
+            <RText color={colors.muted} style={styles.empty} variant="small">
+              …
+            </RText>
+          ) : friends.error && !friends.data ? (
+            <View style={styles.emptyBox}>
+              <RText color={colors.danger} variant="smallBold">
+                {friends.error}
               </RText>
-              <RText color={colors.muted} variant="small">
-                {friendHasRidden(friend) ? "Has ridden" : "Yet to ride"} · {joinedOn(friend)}
+              <RButton onPress={() => void pull()} size="md" title="Try again" variant="ghost" />
+            </View>
+          ) : (
+            <View style={styles.emptyBox}>
+              <RText variant="heading">No one yet</RText>
+              <RText color={colors.muted} style={styles.center} variant="small">
+                Share your code. Everyone who joins with it shows here.
               </RText>
             </View>
-          ))}
-        </RCard>
+          )
+        ) : listed.length === 0 ? (
+          <RText color={colors.muted} style={styles.empty} variant="small">
+            {filter === "rode" ? "No one has ridden yet." : "Everyone has ridden."}
+          </RText>
+        ) : (
+          <>
+            {listed.slice(0, shown).map((friend, index) => (
+              <FriendRow friend={friend} key={friend.id} last={index === Math.min(shown, listed.length) - 1} />
+            ))}
+            {listed.length > shown ? (
+              <RLink
+                color={colors.orangeText}
+                onPress={() => setShown((count) => count + MORE_SHOWN)}
+                style={styles.centerSelf}
+                title="Show more"
+              />
+            ) : null}
+          </>
+        )}
+      </RCard>
+
+      {/* Their own code made: a friend's code is a tap away, under the list. */}
+      {!creating && summary && !hasFriendCode ? (
+        addOpen ? (
+          friendCodeBox
+        ) : (
+          <Pressable accessibilityRole="button" onPress={() => setAddOpen(true)} style={styles.gotCode}>
+            <RText style={styles.flex} variant="bodyBold">
+              Got a code from a friend?
+            </RText>
+            <RText color={colors.orangeText} variant="bodyBold">
+              Add
+            </RText>
+          </Pressable>
+        )
+      ) : null}
+
+      {hasFriendCode ? (
+        <View style={styles.doneRow}>
+          <Ionicons color={colors.green} name="checkmark-circle" size={20} />
+          <RText color={colors.muted} style={styles.flex} variant="small">
+            A referral code is on your account.
+          </RText>
+        </View>
       ) : null}
 
       {error && !summary ? (
-        <View style={styles.errorBox}>
+        <View style={styles.emptyBox}>
           <RText accessibilityLiveRegion="polite" color={colors.danger} variant="smallBold">
             {error}
           </RText>
           <RButton onPress={() => void pull()} size="md" title="Try again" variant="ghost" />
         </View>
       ) : null}
-
-      <View style={styles.rules}>
-        <RText variant="label">HOW IT WORKS</RText>
-        <Rule text="Share your link or QR code. It opens WhatsApp with your code typed for your friend to send to Wheelers." />
-        <Rule text="Friends on the app can type your code when they sign up." />
-        <Rule text="Everyone who joins with your code shows here, and whether they have taken a ride." />
-      </View>
     </RScreen>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "ink" }) {
-  const onInk = tone === "ink";
+function FriendRow({ friend, last }: { friend: ReferralFriend; last: boolean }) {
+  const ridden = friendHasRidden(friend);
+  const initial = friend.referredUser.trim().charAt(0).toUpperCase() || "?";
   return (
-    <RCard style={styles.stat} tone={onInk ? "ink" : "card"}>
+    <View
+      accessible
+      accessibilityLabel={`${friend.referredUser}, joined ${joinedOn(friend)}, ${ridden ? "has ridden" : "not ridden yet"}`}
+      style={[styles.friend, last ? null : styles.friendLine]}>
+      <View style={styles.avatar}>
+        <Text maxFontSizeMultiplier={1.1} style={styles.avatarText}>
+          {initial}
+        </Text>
+      </View>
+      <View style={styles.flex}>
+        <RText numberOfLines={1} variant="bodyBold">
+          {friend.referredUser}
+        </RText>
+        <RText color={colors.muted} variant="small">
+          Joined {joinedOn(friend)}
+        </RText>
+      </View>
+      <View style={[styles.pill, ridden ? styles.pillRode : styles.pillWaiting]}>
+        <Text maxFontSizeMultiplier={1.15} style={[styles.pillText, { color: ridden ? colors.green : colors.muted }]}>
+          {ridden ? "Rode" : "Not yet"}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "green" }) {
+  return (
+    <RCard style={styles.stat}>
       <Text
         adjustsFontSizeToFit
         maxFontSizeMultiplier={1.1}
         numberOfLines={1}
-        style={[styles.statValue, onInk ? styles.statValueOnInk : null]}>
+        style={[styles.statValue, tone === "green" ? styles.statValueGreen : null]}>
         {value}
       </Text>
-      <RText color={onInk ? colors.onInkMuted : colors.muted} variant="caption">
+      <RText color={colors.muted} variant="caption">
         {label}
       </RText>
     </RCard>
-  );
-}
-
-function Rule({ text }: { text: string }) {
-  return (
-    <View style={styles.rule}>
-      <Ionicons color={colors.orangeText} name="checkmark" size={18} style={styles.ruleIcon} />
-      <RText style={styles.flex} variant="small">
-        {text}
-      </RText>
-    </View>
   );
 }
 
@@ -378,8 +512,8 @@ const styles = StyleSheet.create({
   screen: { paddingTop: 12, gap: 14 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1 },
-  start: { alignSelf: "flex-start", paddingHorizontal: 0 },
   center: { textAlign: "center" },
+  centerSelf: { alignSelf: "center" },
   row: { flexDirection: "row", gap: 10 },
 
   codeCard: { gap: 10, padding: 20 },
@@ -391,23 +525,48 @@ const styles = StyleSheet.create({
     color: colors.orange,
     fontVariant: ["tabular-nums"],
   },
-  codeActions: { flexDirection: "row", gap: 10 },
+  linkText: { fontFamily: fonts.semibold, color: colors.card },
 
   block: { gap: 12 },
-  doneRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  friend: { flexDirection: "row", alignItems: "center", gap: 10 },
+  doneRow: { flexDirection: "row", alignItems: "center", gap: 8 },
 
   qrCard: { alignItems: "center", gap: 10 },
   qrFrame: { borderRadius: 16, borderWidth: 2, borderColor: colors.ink, backgroundColor: "#FFFFFF", overflow: "hidden" },
   qr: { backgroundColor: "#FFFFFF" },
 
-  stats: { flexDirection: "row", gap: 10 },
-  stat: { flex: 1, padding: 14, borderRadius: 18, gap: 2 },
+  stats: { flexDirection: "row", gap: 8 },
+  stat: { flex: 1, padding: 12, borderRadius: 16, gap: 2 },
   statValue: { fontFamily: fonts.display, fontSize: 21, lineHeight: 24, color: colors.ink, fontVariant: ["tabular-nums"] },
-  statValueOnInk: { color: colors.orange },
+  statValueGreen: { color: colors.green },
 
-  errorBox: { gap: 10 },
-  rules: { gap: 10, paddingTop: 4 },
-  rule: { flexDirection: "row", gap: 10 },
-  ruleIcon: { marginTop: 1 },
+  listHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", paddingTop: 4 },
+  tabs: { flexDirection: "row", gap: 8 },
+  tab: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7, backgroundColor: colors.tint },
+  tabOn: { backgroundColor: colors.ink },
+  tabText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.ink },
+  tabTextOn: { color: colors.card },
+
+  list: { paddingVertical: 4, gap: 0 },
+  friend: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11 },
+  friendLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.orangeSoft, alignItems: "center", justifyContent: "center" },
+  avatarText: { fontFamily: fonts.bold, fontSize: 15, color: colors.orangeText },
+  pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  pillRode: { backgroundColor: colors.greenSoft },
+  pillWaiting: { backgroundColor: colors.tint },
+  pillText: { fontFamily: fonts.bold, fontSize: 12 },
+  empty: { textAlign: "center", paddingVertical: 16 },
+  emptyBox: { alignItems: "center", gap: 6, paddingVertical: 16 },
+
+  gotCode: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: colors.line,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
 });

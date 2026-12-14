@@ -55,3 +55,10 @@ test('going home, or onto a trip, forgets the last place; the splash at start do
   await rememberPlace('/driver/navigation', {}, 'driver', T + 1);
   assert.equal(await takePlace('driver', T + 2), null, "a trip under way is the session's to bring back");
 });
+
+test('an invite link passes through like the splash: the Invite friends it set is still there for the splash', async () => {
+  await rememberPlace('/rider-referral', {}, 'rider', T);
+  await rememberPlace('/join/TIMI', { code: 'TIMI' }, 'rider', T + 1);
+  await rememberPlace('/splash', {}, 'rider', T + 2);
+  assert.equal((await takePlace('rider', T + 3))?.pathname, '/rider-referral');
+});
