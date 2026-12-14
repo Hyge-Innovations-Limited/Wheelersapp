@@ -18,7 +18,8 @@ import { theme } from '@/theme';
 /**
  * The last sign-up step: the papers for the car. Each one is sent on its own
  * (the same screen as Your papers); the application cannot be sent until
- * every required paper is in.
+ * every required paper is in. Needed ones first, then the optional ones
+ * (Timi, 14 Dec 2026: only insurance and roadworthiness are needed).
  */
 export default function SignUpPapersScreen() {
   const router = useRouter();
@@ -44,6 +45,8 @@ export default function SignUpPapersScreen() {
   const open = (paper: DriverPaper) =>
     router.push(`/driver/doc-upload?type=${encodeURIComponent(paper.type)}&from=signup` as Href);
 
+  const needed = papers ? papers.needs.filter((need) => need.required) : [];
+  const optional = papers ? papers.needs.filter((need) => !need.required) : [];
   const missing = papers ? papersStillToSend(papers) : null;
   const ready = missing !== null && missing.length === 0;
 
@@ -59,9 +62,17 @@ export default function SignUpPapersScreen() {
         </View>
       ) : null}
 
-      {papers ? (
+      {/* Needed first (insurance and roadworthiness), then the optional ones: the server says which is which. */}
+      {needed.length > 0 ? (
         <View style={styles.list}>
-          {papers.needs.map((need) => <NeedCard key={need.key} need={need} onOpen={open} />)}
+          <AppText variant="h2" color={theme.colors.black} style={styles.section}>Needed</AppText>
+          {needed.map((need) => <NeedCard key={need.key} need={need} onOpen={open} />)}
+        </View>
+      ) : null}
+      {optional.length > 0 ? (
+        <View style={styles.list}>
+          <AppText variant="h2" color={theme.colors.black} style={styles.section}>Optional</AppText>
+          {optional.map((need) => <NeedCard key={need.key} need={need} onOpen={open} />)}
         </View>
       ) : null}
 
@@ -82,6 +93,7 @@ const styles = StyleSheet.create({
   loading: { marginTop: theme.spacing.xxl },
   errorBox: { gap: theme.spacing.sm, marginTop: theme.spacing.lg },
   list: { gap: theme.spacing.md, marginTop: theme.spacing.md },
+  section: { fontSize: 20 },
   spacer: { flexGrow: 1, minHeight: theme.spacing.xl },
   reason: { textAlign: 'center' },
 });

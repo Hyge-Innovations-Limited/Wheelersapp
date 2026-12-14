@@ -20,8 +20,8 @@ const STEPS = [
   { icon: "camera-outline" as const, label: "Face verification" },
   { icon: "speedometer-outline" as const, label: "Vehicle details" },
   { icon: "call-outline" as const, label: "Your phone number (we send you a code)" },
-  { icon: "images-outline" as const, label: "Vehicle photos (7-10)" },
-  { icon: "document-text-outline" as const, label: "Car papers (hackney, insurance and more)" },
+  { icon: "images-outline" as const, label: "Car photos: front and back" },
+  { icon: "document-text-outline" as const, label: "Insurance and roadworthiness" },
 ];
 
 export default function OnboardingWelcomeScreen() {

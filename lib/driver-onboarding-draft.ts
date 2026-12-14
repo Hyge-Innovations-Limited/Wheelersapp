@@ -1,4 +1,5 @@
 import type { KycStep } from "@/lib/kyc-steps";
+import { carPhotosReady, CAR_PHOTO_SLOTS, hasAnyCarPhoto } from "@/lib/car-photos";
 
 /**
  * A driver's verification, kept on the phone while they are still filling it
@@ -45,7 +46,7 @@ export function draftFrom(data: DraftFields, owner: string, now: number): string
 /** Whether there is anything in it worth keeping. */
 export function draftHasProgress(data: DraftFields): boolean {
   return Boolean(
-    data.licenceUri || data.selfieUri || data.legalDetails || data.vehicleInfo || data.phoneVerified || data.vehiclePhotos.length,
+    data.licenceUri || data.selfieUri || data.legalDetails || data.vehicleInfo || data.phoneVerified || hasAnyCarPhoto(data.vehiclePhotos),
   );
 }
 
@@ -90,8 +91,10 @@ export function restoreDraft(
     selfieUri: photo(parsed.selfieUri),
     // Only with the photo it was taken with.
     selfieCheck: photo(parsed.selfieUri) && (parsed.selfieCheck === "passed" || parsed.selfieCheck === "skipped" || parsed.selfieCheck === "unavailable") ? parsed.selfieCheck : null,
-    vehiclePhotos: Array.isArray(parsed.vehiclePhotos)
-      ? parsed.vehiclePhotos.map(photo).filter((uri): uri is string => uri !== null).slice(0, 10)
+    // Front, back, side keep their places; a photo the phone threw away leaves its place empty.
+    // A draft from before (7 to 10 loose photos) keeps its first three.
+    vehiclePhotos: Array.isArray(parsed.vehiclePhotos) && parsed.vehiclePhotos.some((value) => photo(value) !== null)
+      ? CAR_PHOTO_SLOTS.map((_, i) => photo((parsed.vehiclePhotos as unknown[])[i]) ?? "")
       : [],
     vehicleInfo:
       make && model && plate && typeof car?.year === "number"
@@ -108,7 +111,7 @@ export function firstUnfinishedStep(data: DraftFields, steps: readonly KycStep[]
     if (step === "selfie" && !data.selfieUri) return step;
     if (step === "vehicle" && !data.vehicleInfo) return step;
     if (step === "phone" && !data.phoneVerified) return step;
-    if (step === "vehiclePhotos" && data.vehiclePhotos.length < 7) return step;
+    if (step === "vehiclePhotos" && !carPhotosReady(data.vehiclePhotos)) return step;
   }
   return null;
 }

@@ -62,6 +62,13 @@ export function nextKycStep(current: KycStep, fixSteps: readonly KycStep[] | nul
 }
 
 /** For the header: which of how many. The welcome screen counts as step 0 of a full application. */
+/** "Step 3 of 7" over the dots, in words for drivers who read better than they count dots; none when fixing a few things. */
+export function kycStepLabel(current: KycStep, fixSteps: readonly KycStep[] | null): string | undefined {
+  if (fixSteps) return undefined;
+  const at = KYC_STEPS.indexOf(current);
+  return at < 0 ? undefined : `Step ${at + 1} of ${KYC_STEPS.length}`;
+}
+
 export function kycProgress(current: KycStep, fixSteps: readonly KycStep[] | null): { count: number; active: number } {
   const steps = stepsToWalk(fixSteps);
   const at = Math.max(0, steps.indexOf(current));

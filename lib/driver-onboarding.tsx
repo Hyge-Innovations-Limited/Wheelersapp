@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback, ty
 import { File } from "expo-file-system";
 import { ApiError, resubmitDriverKyc, submitDriverKyc, uploadDriverKycPhoto } from "@/lib/api";
 import { sendKycApplication, type SentPhotos } from "@/lib/kyc-photos";
+import { carPhotosReady, carPhotosToSend, withCarPhoto } from "@/lib/car-photos";
 import { getAccessTokenWithRetry, getStoredLocalAccessToken, type AccessTokenGetter } from "@/lib/access-token";
 import { DRAFT_KEY, draftFrom, draftHasProgress, restoreDraft } from "@/lib/driver-onboarding-draft";
 import { KYC_STEP_LABELS, stepsToWalk, type KycStep } from "@/lib/kyc-steps";
@@ -45,8 +46,8 @@ interface DriverOnboardingContextValue {
   setLicenceUri: (uri: string, type?: 'image' | 'pdf') => void;
   setSelfieUri: (uri: string, check?: SelfieCheck) => void;
   setVehiclePhotos: (uris: string[]) => void;
-  addVehiclePhoto: (uri: string) => void;
-  removeVehiclePhoto: (index: number) => void;
+  /** Front (0), back (1) or side (2): a photo, or null to clear it. */
+  setCarPhoto: (index: number, uri: string | null) => void;
   setVehicleInfo: (info: VehicleInfo) => void;
   setLegalDetails: (details: LegalDetails) => void;
   setPhoneVerified: (verified: boolean) => void;
@@ -98,7 +99,7 @@ function firstMissing(data: OnboardingData, steps: readonly KycStep[]): KycStep 
     if (step === 'phone' && !data.phoneVerified) return step;
     if (step === 'selfie' && !data.selfieUri) return step;
     if (step === 'vehicle' && !data.vehicleInfo) return step;
-    if (step === 'vehiclePhotos' && data.vehiclePhotos.length < 7) return step;
+    if (step === 'vehiclePhotos' && !carPhotosReady(data.vehiclePhotos)) return step;
   }
   return null;
 }
@@ -168,18 +169,8 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
     setData((prev) => ({ ...prev, vehiclePhotos: uris }));
   }, []);
 
-  const addVehiclePhoto = useCallback((uri: string) => {
-    setData((prev) => ({
-      ...prev,
-      vehiclePhotos: prev.vehiclePhotos.length < 10 ? [...prev.vehiclePhotos, uri] : prev.vehiclePhotos,
-    }));
-  }, []);
-
-  const removeVehiclePhoto = useCallback((index: number) => {
-    setData((prev) => ({
-      ...prev,
-      vehiclePhotos: prev.vehiclePhotos.filter((_, i) => i !== index),
-    }));
+  const setCarPhoto = useCallback((index: number, uri: string | null) => {
+    setData((prev) => ({ ...prev, vehiclePhotos: withCarPhoto(prev.vehiclePhotos, index, uri) }));
   }, []);
 
   const setVehicleInfo = useCallback((info: VehicleInfo) => {
@@ -222,7 +213,7 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
       const photos = {
         licence: has('licence') ? data.licenceUri! : undefined,
         selfie: has('selfie') ? data.selfieUri! : undefined,
-        vehicle: has('vehiclePhotos') ? data.vehiclePhotos : undefined,
+        vehicle: has('vehiclePhotos') ? carPhotosToSend(data.vehiclePhotos) : undefined,
       };
       const vehicle = has('vehicle') && data.vehicleInfo
         ? {
@@ -272,7 +263,7 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
   const data = current;
 
   return (
-    <DriverOnboardingContext.Provider value={{ data, setLicenceUri, setSelfieUri, setVehiclePhotos, addVehiclePhoto, removeVehiclePhoto, setVehicleInfo, setLegalDetails, setPhoneVerified, startFix, startFull, submit, submitting, restored }}>
+    <DriverOnboardingContext.Provider value={{ data, setLicenceUri, setSelfieUri, setVehiclePhotos, setCarPhoto, setVehicleInfo, setLegalDetails, setPhoneVerified, startFix, startFull, submit, submitting, restored }}>
       {children}
     </DriverOnboardingContext.Provider>
   );

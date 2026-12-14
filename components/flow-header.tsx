@@ -17,6 +17,8 @@ type FlowHeaderProps = {
     count: number;
     active: number;
     dark?: boolean;
+    /** Words beside the dots ("Step 3 of 7"); driver sign-up only. */
+    label?: string;
   };
   light?: boolean;
 };
@@ -64,12 +66,19 @@ export function FlowHeader({
           ) : null}
         </View>
         {progress ? (
-          <ProgressDots
-            count={progress.count}
-            active={progress.active}
-            activeColor={light ? theme.colors.orange : theme.colors.orange}
-            inactiveColor={light ? '#2B2B2B' : theme.colors.offWhite}
-          />
+          <View style={styles.progressGroup}>
+            {progress.label ? (
+              <AppText variant="label" color={accent} numberOfLines={1}>
+                {progress.label}
+              </AppText>
+            ) : null}
+            <ProgressDots
+              count={progress.count}
+              active={progress.active}
+              activeColor={light ? theme.colors.orange : theme.colors.orange}
+              inactiveColor={light ? '#2B2B2B' : theme.colors.offWhite}
+            />
+          </View>
         ) : null}
       </View>
       {overline ? (
@@ -110,6 +119,10 @@ const styles = StyleSheet.create({
   },
   topRowCentered: {
     width: '100%',
+  },
+  progressGroup: {
+    alignItems: 'flex-end',
+    gap: 6,
   },
   backSlot: {
     minWidth: 32,

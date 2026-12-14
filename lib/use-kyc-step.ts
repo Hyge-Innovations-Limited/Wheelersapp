@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/api";
 import { toUserMessage } from "@/lib/error-messages";
 import { useAuth } from "@/lib/auth";
 import { useDriverOnboarding, type OnboardingData } from "@/lib/driver-onboarding";
-import { KYC_STEP_ROUTES, kycProgress, nextKycStep, type KycStep } from "@/lib/kyc-steps";
+import { KYC_STEP_ROUTES, kycProgress, kycStepLabel, nextKycStep, type KycStep } from "@/lib/kyc-steps";
 
 /**
  * Where a verification step's button goes: the next step to walk, or, on the
@@ -51,7 +51,7 @@ export function useKycStep(step: KycStep) {
     fixing,
     submitting,
     isLast: next === null,
-    progress: kycProgress(step, data.fixSteps),
+    progress: { ...kycProgress(step, data.fixSteps), label: kycStepLabel(step, data.fixSteps) },
     buttonTitle: next ? "Continue" : fixing ? "Send for review" : "Submit for review",
   };
 }
