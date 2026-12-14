@@ -1,9 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HapticTab } from "@/components/haptic-tab";
 import { rider } from "@/constants/rider-theme";
+import { getAccessTokenWithRetry } from "@/lib/access-token";
+import { useAuth } from "@/lib/auth";
+import { addInviteNow } from "@/lib/invite-pickup";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -20,6 +24,14 @@ function TabIcon({ name, focused, color }: { name: IconName; focused: boolean; c
 const hidden = { href: null, tabBarStyle: { display: "none" } } as const;
 
 export default function RiderLayout() {
+  const { getAccessToken } = useAuth();
+  // Signed up from a friend's invite link (by number, Google or Apple): the code goes on the account, nothing typed.
+  useEffect(() => {
+    void getAccessTokenWithRetry(getAccessToken)
+      .then((token) => (token ? addInviteNow(token) : false))
+      .catch(() => false);
+  }, [getAccessToken]);
+
   return (
     <Tabs
       // Back returns to the tab the rider came from, not to the first tab:

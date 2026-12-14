@@ -50,6 +50,7 @@ import { RiderLiveCallHost } from "@/lib/live-call/hosts";
 import { ThemeProvider, useAppTheme } from "@/lib/theme-context";
 import { useOtaUpdates } from "@/lib/ota-updates";
 import { useRememberPlace } from "@/hooks/use-remember-place";
+import { pickUpInviteOnLaunch } from "@/lib/invite-pickup";
 import { theme } from "@/theme";
 
 SplashScreen.preventAutoHideAsync();
@@ -114,6 +115,10 @@ function ThemedLayout() {
   useOtaUpdates();
   // Where they are, so an app Android closed in the background opens there again.
   useRememberPlace();
+  // A friend's invite link that led to this install: its code, for the account about to be made.
+  useEffect(() => {
+    pickUpInviteOnLaunch();
+  }, []);
   // Failsafe: a tapped push is held while the splash decides where to go. If the
   // splash is skipped (a deep link, a fast refresh), let go as soon as another screen shows.
   const pathname = usePathname();

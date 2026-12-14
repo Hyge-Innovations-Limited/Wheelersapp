@@ -716,6 +716,11 @@ async function getJson<TResponse>(
   });
 }
 
+/** A new iPhone install: the invite code tapped from this phone's address in the last hour, once, or null. No sign-in. */
+export async function fetchInviteMatch(): Promise<{ code: string | null }> {
+  return getJson<{ code: string | null }>("/referrals/invite-match?os=ios", { fallbackError: "No invite." });
+}
+
 /** Events in Lagos: the server's one list (lib/events.ts reads it). No sign-in needed. */
 export async function fetchEvents(): Promise<unknown> {
   return getJson<unknown>("/events", { fallbackError: "Could not load events." });
@@ -941,10 +946,12 @@ export async function setReferralCode(input: {
 export async function applyReferralCode(input: {
   accessToken: string;
   code: string;
+  /** A code from an invite link, added with nothing typed: the server takes it only for an account made in the last day. */
+  auto?: boolean;
 }): Promise<ApplyReferralCodeResponse> {
   return postJson<ApplyReferralCodeResponse>(
     "/referrals/apply",
-    { code: input.code },
+    input.auto ? { code: input.code, auto: true } : { code: input.code },
     {
       accessToken: input.accessToken,
       fallbackError: "Could not apply this referral code.",

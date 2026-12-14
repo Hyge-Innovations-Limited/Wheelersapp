@@ -12,7 +12,7 @@ import { rememberPlace } from "@/lib/resume-place";
 
 /**
  * wheelersdriver://join/CODE, from a friend's invite link (app.wheelersng.com/join/CODE).
- * The code is kept for sign-up, then the app goes on as it would have:
+ * The code is kept (added with nothing typed to the account made next, when no one is signed in), then the app goes on as it would have:
  *  - opened by the link: through the splash; a signed-in rider lands on Invite friends with it typed;
  *  - already open: a signed-in rider goes to Invite friends, anyone else back where they were.
  * A new install opens on the rider side; a phone left on the driver side gets driver sign-in, which offers riding.
@@ -31,9 +31,10 @@ export default function JoinScreen() {
     const invite = inviteCodeOf(Array.isArray(code) ? code[0] : code);
 
     void (async () => {
-      if (invite) await keepInviteCode(invite);
       const state = await readStoredAuthState().catch(() => null);
       const rider = state?.role === "RIDER";
+      // No one signed in: it goes on the account they are about to make, with nothing typed.
+      if (invite) await keepInviteCode(invite, { auto: !state });
 
       if (warm) {
         const token = rider ? await getAccessToken().catch(() => null) : null;

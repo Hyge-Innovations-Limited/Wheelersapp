@@ -11,7 +11,8 @@ import { isDriverApp, publicEntryRoute } from "@/lib/app-variant";
 import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import { REFERRAL_CODE_MIN, addReferralAtSignUp, tidyReferralCode } from "@/lib/referral-entry";
-import { forgetInviteCode, readInviteCode } from "@/lib/referral-invite";
+import { addInviteNow } from "@/lib/invite-pickup";
+import { forgetInviteCode, readInvite } from "@/lib/referral-invite";
 import { looksLikeEmail } from "@/lib/rider-sign-in";
 import { clearNameNeeded } from "@/lib/rider-sign-in-state";
 import { useGoHome } from "@/hooks/use-go-home";
@@ -36,11 +37,15 @@ export default function RiderNewScreen() {
     const [referral, setReferral] = useState("");
   const [referralError, setReferralError] = useState<string | null>(null);
 
-  // Opened from a friend's invite link: their code is typed for them (still theirs to change or clear).
+  // From a friend's invite link: no box, the code goes on the account with nothing typed (Timi, 14 Dec 2026).
+  // One kept while someone was signed in is typed in the box for them instead.
+  const [fromLink, setFromLink] = useState(false);
   useEffect(() => {
     let live = true;
-    void readInviteCode().then((invite) => {
-      if (live && invite) setReferral((typed) => typed || invite);
+    void readInvite().then((invite) => {
+      if (!live || !invite) return;
+      if (invite.auto) setFromLink(true);
+      else setReferral((typed) => typed || invite.code);
     });
     return () => {
       live = false;
@@ -86,10 +91,15 @@ export default function RiderNewScreen() {
       }
       // The account exists from the moment the code was checked, so a friend's
       // code can go on it now. A refused one is theirs to fix or clear.
-      const refused = await addReferralAtSignUp(accessToken, referral);
-      if (refused) {
-        setReferralError(refused);
-        return;
+      if (fromLink) {
+        // Refused or not, it never stops them: the link's code is the server's to take or not.
+        await addInviteNow(accessToken).catch(() => false);
+      } else {
+        const refused = await addReferralAtSignUp(accessToken, referral);
+        if (refused) {
+          setReferralError(refused);
+          return;
+        }
       }
       await updateCurrentProfile({
         accessToken,
@@ -97,7 +107,8 @@ export default function RiderNewScreen() {
         email: typedEmail || undefined,
       });
       await clearNameNeeded();
-      await forgetInviteCode();
+      // A typed code is done with; a link's code is forgotten by addInviteNow (kept if the network failed).
+      if (!fromLink) await forgetInviteCode();
       riderProfileChanged();
       goHome();
     } catch (failure) {
@@ -177,13 +188,14 @@ export default function RiderNewScreen() {
           setNin(value.replace(/\D/g, ""));
           setNinError(null);
         }}
-        onSubmitEditing={() => referralRef.current?.focus()}
+        onSubmitEditing={() => (fromLink ? void create() : referralRef.current?.focus())}
         ref={ninRef}
         returnKeyType="next"
         valid={nin.length === 11}
         value={nin}
       />
 
+      {fromLink ? null : (
       <RInput
         autoCapitalize="characters"
         autoCorrect={false}
@@ -202,6 +214,7 @@ export default function RiderNewScreen() {
         valid={referral.length >= REFERRAL_CODE_MIN && !referralError}
         value={referral}
       />
+      )}
 
       <View style={styles.spacer} />
 
