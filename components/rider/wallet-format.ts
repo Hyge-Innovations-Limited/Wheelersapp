@@ -45,6 +45,10 @@ export function transactionTitle(transaction: WalletTransaction): string {
       return "Fee";
     case "ADJUSTMENT":
       return "Adjustment";
+    case "REFERRAL_CASH":
+      return transaction.direction === "CREDIT" ? "Referral cash" : "Referral cash taken back";
+    case "REFERRAL_FEE_CREDIT":
+      return "Fee credit used";
     default: {
       const words = transaction.type.toLowerCase().replace(/_/g, " ").trim();
       return words ? words[0]!.toUpperCase() + words.slice(1) : "Transaction";

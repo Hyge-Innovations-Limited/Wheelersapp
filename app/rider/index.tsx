@@ -40,6 +40,7 @@ import { useRideSession } from "@/lib/ride-session";
 import { useSavedPlaces, type SavedPlace } from "@/lib/saved-places";
 import { useScheduledRides } from "@/lib/scheduled-rides";
 import { isInLagos } from "@/lib/service-area";
+import { endingSoonText, rideCreditEndingSoon } from "@/lib/referral-credit";
 import { useWalletOverview } from "@/lib/wallet-overview";
 
 const { colors, fonts, radius, gutter } = rider;
@@ -289,6 +290,8 @@ export default function RiderHomeScreen() {
 
   const { hidden: balanceHidden } = useBalanceHidden();
   const walletLabel = balanceHidden || !overview ? "Wallet" : naira(overview.balanceNgn);
+  // Ride credit ending within 3 days (14 Dec 2026): one line, tap for the wallet.
+  const creditEnding = rideCreditEndingSoon(overview?.rideCredits);
 
   return (
     <View
@@ -380,6 +383,21 @@ export default function RiderHomeScreen() {
                   </RText>
                 </View>
               </View>
+            ) : null}
+
+            {creditEnding ? (
+              <Pressable
+                accessibilityHint="Opens your wallet"
+                accessibilityRole="button"
+                onPress={() => router.push("/rider/wallet" as Href)}
+                style={({ pressed }) => [styles.locationOff, pressed ? styles.pressed : null]}>
+                <Ionicons color={rider.colors.orange} name="time-outline" size={22} />
+                <View style={styles.locationOffWords}>
+                  <RText color={rider.colors.cream} variant="bodyBold">
+                    {endingSoonText(creditEnding)}
+                  </RText>
+                </View>
+              </Pressable>
             ) : null}
 
             <RText accessibilityRole="header" variant="title">

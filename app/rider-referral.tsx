@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
+import * as WebBrowser from "expo-web-browser";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
 import QRCodeStyled from "react-native-qrcode-styled";
 
-import { RBack, RButton, RCard, RInput, RLink, RScreen, RText, naira, rider } from "@/components/rider/kit";
+import { RBack, RButton, RCard, RInput, RLink, RScreen, RText, rider } from "@/components/rider/kit";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import {
   applyReferralCode,
@@ -18,7 +19,9 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useCachedQuery } from "@/lib/cached-query";
 import { toUserMessage } from "@/lib/error-messages";
+import { rewardEarnedText, rideCreditLine } from "@/lib/referral-credit";
 import { referralRefusal, tidyReferralCode } from "@/lib/referral-entry";
+import { REFERRAL_TERMS_DRIVERS_URL, REFERRAL_TERMS_RIDERS_URL } from "@/lib/legal-links";
 import { friendHasRidden, joinedCount, joinedOn, useReferralFriends } from "@/lib/referral-friends";
 import { forgetInviteCode, inviteLinkOf, inviteShareText, readInviteCode } from "@/lib/referral-invite";
 
@@ -40,7 +43,8 @@ const MORE_SHOWN = 20;
  * opens the Wheelers app (app.wheelersng.com/join/CODE), not WhatsApp; then
  * everyone who joined with it, and whether they have ridden. A friend's code
  * goes in "Got a code from a friend?": first while the rider has no code of
- * their own, under the list once they have. Nobody is paid for it. Creating a
+ * their own, under the list once they have. A friend's first ride earns ₦500
+ * ride credit while referral rewards are on (one line, terms on the website). Creating a
  * code asks first, because it is theirs for good: a friend's code typed into
  * the wrong box would otherwise become their own.
  */
@@ -240,6 +244,9 @@ export default function RiderReferralScreen() {
         </RText>
       </View>
 
+      {/* Referral rewards (14 Dec 2026): one line, the full terms on the website. */}
+      {summary?.rewardsOn ? <RewardLine summary={summary} /> : null}
+
       {/* No code of their own yet: a friend's code first, what most people come here for. */}
       {creating && !hasFriendCode ? friendCodeBox : null}
 
@@ -340,10 +347,10 @@ export default function RiderReferralScreen() {
         <Stat label="Rode" tone="green" value={summary ? String(rode) : "…"} />
         <Stat label="Not yet" value={summary ? String(Math.max(0, joined - rode)) : "…"} />
       </View>
-      {/* Cashback given before referrals stopped paying stays to spend: shown only while there is some. */}
-      {summary && summary.availableCashbackNgn > 0 ? (
+      {/* Ride credit left, with when the soonest ₦500 ends. */}
+      {summary && rideCreditLine(summary.rideCreditNgn, summary.rideCredits) ? (
         <RText color={colors.muted} variant="small">
-          You have {naira(summary.availableCashbackNgn)} ride cashback from earlier referrals to use.
+          {rideCreditLine(summary.rideCreditNgn, summary.rideCredits)}
         </RText>
       ) : null}
 
@@ -463,6 +470,7 @@ export default function RiderReferralScreen() {
 
 function FriendRow({ friend, last }: { friend: ReferralFriend; last: boolean }) {
   const ridden = friendHasRidden(friend);
+  const earned = rewardEarnedText(friend.reward);
   const initial = friend.referredUser.trim().charAt(0).toUpperCase() || "?";
   return (
     <View
@@ -482,12 +490,34 @@ function FriendRow({ friend, last }: { friend: ReferralFriend; last: boolean }) 
           Joined {joinedOn(friend)}
         </RText>
       </View>
+      {earned ? (
+        <Text maxFontSizeMultiplier={1.15} style={styles.earned}>
+          {earned}
+        </Text>
+      ) : null}
       <View style={[styles.pill, ridden ? styles.pillRode : styles.pillWaiting]}>
         <Text maxFontSizeMultiplier={1.15} style={[styles.pillText, { color: ridden ? colors.green : colors.muted }]}>
           {ridden ? "Rode" : "Not yet"}
         </Text>
       </View>
     </View>
+  );
+}
+
+function RewardLine({ summary }: { summary: ReferralSummaryResponse }) {
+  const words = summary.asDriver
+    ? "Invite a driver for ₦500 cash, or a rider for ₦500 fee credit, after their first ride."
+    : "Invite a friend and get ₦500 ride credit after their first ride.";
+  const url = summary.termsUrl || (summary.asDriver ? REFERRAL_TERMS_DRIVERS_URL : REFERRAL_TERMS_RIDERS_URL);
+  return (
+    <Pressable
+      accessibilityHint="Opens the referral terms"
+      accessibilityRole="link"
+      onPress={() => void WebBrowser.openBrowserAsync(url).catch(() => undefined)}>
+      <RText color={colors.muted} variant="small">
+        {words} <Text style={styles.terms}>Terms ›</Text>
+      </RText>
+    </Pressable>
   );
 }
 
@@ -555,6 +585,8 @@ const styles = StyleSheet.create({
   pillRode: { backgroundColor: colors.greenSoft },
   pillWaiting: { backgroundColor: colors.tint },
   pillText: { fontFamily: fonts.bold, fontSize: 12 },
+  earned: { fontFamily: fonts.bold, fontSize: 12, color: colors.green, fontVariant: ["tabular-nums"] },
+  terms: { fontFamily: fonts.bold, color: colors.orangeText },
   empty: { textAlign: "center", paddingVertical: 16 },
   emptyBox: { alignItems: "center", gap: 6, paddingVertical: 16 },
 

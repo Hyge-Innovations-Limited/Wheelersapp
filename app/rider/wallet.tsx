@@ -8,6 +8,7 @@ import { Pressable, RefreshControl, StyleSheet, Text, View } from "react-native"
 
 import { useDepositAccount } from "@/components/rider/deposit-account";
 import { RButton, RCard, RLink, RScreen, RText, rider } from "@/components/rider/kit";
+import { RideCreditCard } from "@/components/rider/ride-credit-card";
 import { TransactionRow } from "@/components/rider/transaction-row";
 import { groupAccountNumber, money } from "@/components/rider/wallet-format";
 import { useWalletOverview } from "@/lib/wallet-overview";
@@ -176,6 +177,9 @@ export default function WalletScreen() {
           />
         </View>
       </RCard>
+
+      {/* Referral ride credit: its own card, never part of the balance (it can't be withdrawn). */}
+      <RideCreditCard hidden={balanceHidden} overview={overview} />
 
       {account ? (
         <RCard style={styles.accountCard} tone="outline">

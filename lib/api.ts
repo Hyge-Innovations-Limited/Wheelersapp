@@ -110,6 +110,42 @@ export interface ReferralSummaryResponse {
   appLink?: string | null;
   /** Someone else's code is already on this account (one per person). Absent on older servers. */
   hasAppliedCode?: boolean;
+  /** Referral rewards (14 Dec 2026). All absent on older servers. */
+  rewardsOn?: boolean;
+  rewardNgn?: number;
+  /** An approved driver: rewarded as a driver (cash for a driver, fee credit for a rider, monthLimit a month). */
+  asDriver?: boolean;
+  /** Ride credit left, and each part of it with when it ends (soonest first). */
+  rideCreditNgn?: number;
+  rideCredits?: ReferralRideCredit[];
+  rideCreditEarnedNgn?: number;
+  feeCreditNgn?: number;
+  feeCreditEarnedNgn?: number;
+  cashEarnedNgn?: number;
+  /** Rewards counted this month (Lagos), of monthLimit. */
+  monthCount?: number;
+  monthLimit?: number;
+  /** The short terms page for this person (drivers' or riders'). */
+  termsUrl?: string;
+}
+
+export interface ReferralRideCredit {
+  id?: string;
+  amountNgn?: number;
+  remainingNgn: number;
+  endsAt: string;
+  addedAt?: string;
+}
+
+export type ReferralRewardKind = "RIDE_CREDIT" | "DRIVER_CASH" | "FEE_CREDIT" | "OVER_LIMIT" | "NONE";
+
+export interface ReferralCreditEvent {
+  kind: "RIDE_CREDIT" | "FEE_CREDIT";
+  event: "added" | "used" | "ended";
+  amountNgn: number;
+  at: string;
+  friend: string | null;
+  rideId: string | null;
 }
 
 export interface ApplyReferralCodeResponse {
@@ -341,6 +377,14 @@ export interface WalletOverviewResponse {
   driverPaused?: boolean;
   /** What to send to be back at ₦0, deposit fee included. */
   depositToDriveNgn?: number;
+  /** Referral rewards (14 Dec 2026), absent on older servers. Spendable is balanceNgn (it can be withdrawn). */
+  spendableNgn?: number;
+  /** Ride credit (riders): for wallet rides, can't be withdrawn; each part ends on its date. */
+  rideCreditNgn?: number;
+  rideCredits?: ReferralRideCredit[];
+  rideCreditEndsAt?: string | null;
+  /** Fee credit (drivers): pays Wheelers' fees first, can't be withdrawn, never ends. */
+  feeCreditNgn?: number;
 }
 
 export interface SavedPayoutAccount {
@@ -921,6 +965,24 @@ export interface ReferralFriend {
   status: "PENDING" | "QUALIFIED_RIDE" | "EXPIRED_NO_RIDE" | "CLOSED" | string;
   appliedAt: string;
   firstRideId: string | null;
+  /** What it earned, once their first ride ended (absent on older servers and before). */
+  reward?: { kind: ReferralRewardKind; amountNgn: number; status: "PAID" | "REVERSED" | string } | null;
+}
+
+/** Referral credit added, used and ended, newest first. */
+export async function getReferralCreditHistory(input: { accessToken: string }): Promise<{ items: ReferralCreditEvent[] }> {
+  return getJson<{ items: ReferralCreditEvent[] }>("/referrals/me/credit-history", {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load your credit.",
+  });
+}
+
+/** Referral credit spent on one ride: ride credit (its rider) and fee credit (its driver). */
+export async function getReferralCreditUsed(input: { accessToken: string; rideId: string }): Promise<{ rideCreditNgn: number; feeCreditNgn: number }> {
+  return getJson<{ rideCreditNgn: number; feeCreditNgn: number }>(`/referrals/me/credit-used?rideId=${encodeURIComponent(input.rideId)}`, {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load the credit used.",
+  });
 }
 
 /** The people who joined with your code, newest first: the last 30, or everyone with `all` (an older server still sends 30). */

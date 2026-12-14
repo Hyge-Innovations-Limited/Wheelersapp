@@ -5,6 +5,8 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, RefreshControl, StyleSheet, View } from "react-native";
 
 import { RBack, RButton, RCard, RLink, RScreen, RText, naira, rider } from "@/components/rider/kit";
+import { getReferralCreditUsed, isBackendConfigured } from "@/lib/api";
+import { useCachedQuery } from "@/lib/cached-query";
 import { rebookParams, useRide, type RideDetail } from "@/lib/rider-trips";
 import { cancelWords, parseDate, receiptDateWords, routeWords, tripLengthWords } from "@/lib/trip-words";
 
@@ -42,6 +44,13 @@ export default function TripReceiptScreen() {
   const params = useLocalSearchParams<{ rideId?: string | string[] }>();
   const rideId = first(params.rideId)?.trim() || null;
   const { ride, isLoading, error, reload } = useRide(rideId);
+  // Referral ride credit that paid part of a finished wallet ride (14 Dec 2026); nothing on older servers.
+  const creditUsed = useCachedQuery<{ rideCreditNgn: number; feeCreditNgn: number }>({
+    key: `ride.credit-used.${rideId ?? "none"}`,
+    fetcher: (accessToken) => getReferralCreditUsed({ accessToken, rideId: rideId ?? "" }),
+    staleMs: 24 * 60 * 60_000,
+    enabled: isBackendConfigured() && Boolean(rideId) && ride?.status === "COMPLETED" && ride?.paymentMethod === "wallet_balance",
+  });
   const [refreshing, setRefreshing] = useState(false);
 
   async function refresh() {
@@ -121,6 +130,8 @@ export default function TripReceiptScreen() {
   if (cancelled && penalty !== null && penalty > 0) add("Cancellation fee", naira(penalty));
   // A cancelled ride with no fee was not paid for with anything.
   if (!cancelled || (penalty !== null && penalty > 0)) add("Paid with", paidWith);
+  const rideCreditNgn = completed ? amount(creditUsed.data?.rideCreditNgn) : null;
+  if (rideCreditNgn !== null && rideCreditNgn > 0) add("Ride credit", `−${naira(rideCreditNgn)}`);
   add("Trip number", ride.tripId);
 
   const rebook = (direction: "same" | "reverse") => {

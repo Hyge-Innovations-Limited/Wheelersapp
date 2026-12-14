@@ -12,6 +12,8 @@ export function referralRefusalAtSignUp(reason: string): string | null {
   if (/already/i.test(reason)) return null;
   if (/own referral code/i.test(reason)) return "That is your own code. Enter the one someone gave you, or leave this empty.";
   if (/not found|invalid|inactive/i.test(reason)) return "That code was not found. Check it, or leave this empty.";
+  // Referral rewards (14 Dec 2026): codes are for numbers new to Wheelers.
+  if (/numbers new to Wheelers/i.test(reason)) return "Referral codes are for numbers new to Wheelers. Leave this empty.";
   return "That code could not be added just now. Try again, or leave this empty.";
 }
 
@@ -26,6 +28,9 @@ export function referralRefusal(reason: string, code: string): string | null {
   if (/not found|invalid|inactive/i.test(reason)) {
     return `No one has the code ${code}. Check it with the person who gave it to you. They may need to create it in their app first.`;
   }
+  // Referral rewards (14 Dec 2026): a code is for someone new, before their first ride.
+  if (/before your first ride/i.test(reason)) return "A referral code can only be added before your first ride.";
+  if (/numbers new to Wheelers/i.test(reason)) return "Referral codes are for numbers new to Wheelers.";
   return null;
 }
 

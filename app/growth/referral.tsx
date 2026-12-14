@@ -2,6 +2,7 @@ import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import { keepCopy, readKept } from "@/lib/kept-copy";
 import { useAuth } from "@/lib/auth";
 import * as Clipboard from "expo-clipboard";
+import * as WebBrowser from "expo-web-browser";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Alert, RefreshControl, Share, StyleSheet, View } from "react-native";
@@ -20,6 +21,8 @@ import {
   setReferralCode,
   type ReferralSummaryResponse,
 } from "@/lib/api";
+import { REFERRAL_TERMS_DRIVERS_URL, REFERRAL_TERMS_RIDERS_URL } from "@/lib/legal-links";
+import { monthLimitText, rewardEarnedText, rideCreditLine } from "@/lib/referral-credit";
 import { REFERRAL_CODE_MIN, tidyReferralCode } from "@/lib/referral-entry";
 import { friendHasRidden, joinedCount, joinedOn, useReferralFriends } from "@/lib/referral-friends";
 import QRCodeStyled from "react-native-qrcode-styled";
@@ -177,6 +180,27 @@ export default function ReferralScreen() {
         </View>
       </View>
 
+      {/* Referral rewards (14 Dec 2026): one line, the full terms on the website. */}
+      {summary?.rewardsOn ? (
+        <AppText
+          accessibilityHint="Opens the referral terms"
+          accessibilityRole="link"
+          color={theme.colors.muted}
+          onPress={() =>
+            void WebBrowser.openBrowserAsync(
+              summary.termsUrl || (summary.asDriver ? REFERRAL_TERMS_DRIVERS_URL : REFERRAL_TERMS_RIDERS_URL),
+            ).catch(() => undefined)
+          }
+          variant="bodySmall">
+          {summary.asDriver
+            ? "Invite a driver for ₦500 cash, or a rider for ₦500 fee credit, after their first ride."
+            : "Invite a friend and get ₦500 ride credit after their first ride."}{" "}
+          <AppText color={theme.colors.orange} variant="bodySmall">
+            Terms ›
+          </AppText>
+        </AppText>
+      ) : null}
+
       <AppCard style={styles.heroCard}>
         <OnLight>
         <View style={styles.heroIcon}>
@@ -288,10 +312,27 @@ export default function ReferralScreen() {
           value={String(summary?.qualifiedReferrals ?? 0)}
         />
       </View>
-      {/* Cashback given before referrals stopped paying stays to spend: shown only while there is some. */}
-      {summary && summary.availableCashbackNgn > 0 ? (
+      {/* A driver's rewards: cash (withdrawable), fee credit left, and this month's count of the limit. */}
+      {summary?.rewardsOn && summary.asDriver ? (
+        <View style={styles.statsGrid}>
+          <StatCard icon="payments" label="Cash earned" value={formatNgn(summary.cashEarnedNgn)} />
+          <StatCard icon="receipt-long" label="Fee credit" value={formatNgn(summary.feeCreditNgn)} />
+          <StatCard
+            icon="calendar-month"
+            label="This month"
+            value={`${summary.monthCount ?? 0}/${summary.monthLimit ?? 25}`}
+          />
+        </View>
+      ) : null}
+      {summary?.rewardsOn && summary.asDriver && (summary.monthCount ?? 0) >= (summary.monthLimit ?? 25) ? (
         <AppText variant="bodySmall" color={theme.colors.muted}>
-          You have {formatNgn(summary.availableCashbackNgn)} ride cashback from earlier referrals to use.
+          {monthLimitText(summary.monthLimit ?? 25)}
+        </AppText>
+      ) : null}
+      {/* Ride credit left (from riding as a rider), with when the soonest part ends. */}
+      {summary && rideCreditLine(summary.rideCreditNgn, summary.rideCredits) ? (
+        <AppText variant="bodySmall" color={theme.colors.muted}>
+          {rideCreditLine(summary.rideCreditNgn, summary.rideCredits)}
         </AppText>
       ) : null}
 
@@ -314,6 +355,7 @@ export default function ReferralScreen() {
               </AppText>
               <AppText variant="bodySmall" color={theme.colors.muted}>
                 {friendHasRidden(friend) ? "Has ridden" : "Yet to ride"} · {joinedOn(friend)}
+                {rewardEarnedText(friend.reward) ? ` · ${rewardEarnedText(friend.reward)}` : ""}
               </AppText>
             </View>
           ))}

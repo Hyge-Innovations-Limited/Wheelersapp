@@ -111,6 +111,9 @@ export default function DriverWalletTabScreen() {
   const lockedNgn = overview?.lockedNgn ?? 0;
   // Cash trips' fees: a balance below zero is what the driver owes Wheelers.
   const owed = driverOwed(overview);
+  // Referral fee credit: shown as its own balance while there is some.
+  const feeCreditNgn = overview?.feeCreditNgn ?? 0;
+  const withFeeCredit = feeCreditNgn > 0;
   const totalEarnings = earnings?.totalEarningsNgn ?? 0;
   const rideCount = earnings?.rideCount ?? 0;
 
@@ -133,7 +136,7 @@ export default function DriverWalletTabScreen() {
       {/* ── Balance card ── */}
       <View style={[styles.balanceCard, { padding: responsive.scale(24) }]}>
         <View style={styles.balanceHeader}>
-          <AppText variant="bodySmall" color="#9C948D" numberOfLines={1}>{owed ? 'You owe Wheelers' : 'Available balance'}</AppText>
+          <AppText variant="bodySmall" color="#9C948D" numberOfLines={1}>{owed ? 'You owe Wheelers' : withFeeCredit ? 'Spendable' : 'Available balance'}</AppText>
           <Pressable onPress={() => setBalanceVisible(!balanceVisible)} hitSlop={12}>
             <EyeIcon open={balanceVisible} size={responsive.scale(18)} />
           </Pressable>
@@ -157,7 +160,33 @@ export default function DriverWalletTabScreen() {
             Locked: {balanceVisible ? formatNgn(lockedNgn) : '****'}
           </AppText>
         )}
+        {withFeeCredit && !owed ? (
+          <AppText variant="bodySmall" color="#9C948D" numberOfLines={2}>
+            Trips and referral cash. You can withdraw this.
+          </AppText>
+        ) : null}
       </View>
+
+      {/* Fee credit (referrals, 14 Dec 2026): its own balance, never withdrawn; it pays Wheelers' fees first. */}
+      {withFeeCredit ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/driver/wallet' as Href)}
+          style={({ pressed }) => [
+            styles.historyLink,
+            styles.feeCredit,
+            isDark && { backgroundColor: theme.colors.darkSurface, borderColor: theme.colors.darkBorder },
+            pressed && { opacity: 0.7 },
+          ]}>
+          <View style={styles.feeCreditHead}>
+            <AppText variant="bodyMedium" numberOfLines={1}>Fee credit</AppText>
+            <AppText variant="bodyMedium" numberOfLines={1}>{balanceVisible ? formatNgn(feeCreditNgn) : '₦****'}</AppText>
+          </View>
+          <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={2}>
+            {"Pays your Wheelers fees first, on every trip. Can't be withdrawn."}
+          </AppText>
+        </Pressable>
+      ) : null}
 
       {/* History left the tab bar (Feed and Stations took its place): it opens from here. */}
       <Pressable
@@ -319,6 +348,9 @@ const styles = StyleSheet.create({
   container: {
     paddingTop: theme.spacing.lg,
   },
+
+  feeCredit: { flexDirection: 'column', alignItems: 'stretch', gap: 4 },
+  feeCreditHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
 
   // Balance card
   balanceCard: {

@@ -10,7 +10,9 @@ import { groupAccountNumber } from "@/components/rider/wallet-format";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { getWalletDepositPreview } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { payWithCredit } from "@/lib/referral-credit";
 import { addAmountNgn, type PaySheetStep } from "@/lib/ride-pay";
+import { useWalletOverview } from "@/lib/wallet-overview";
 
 const { colors, fonts } = rider;
 
@@ -47,6 +49,9 @@ export function PaySheet({
   waitingNote?: string;
 }) {
   const insets = useSafeAreaInsets();
+  // Referral ride credit (14 Dec 2026): it comes off a wallet ride at the end; cash leaves it untouched.
+  const { overview } = useWalletOverview();
+  const credit = step?.kind === "pay" ? payWithCredit(step.fareNgn, overview?.rideCreditNgn) : null;
   return (
     <Modal animationType="slide" onRequestClose={onBack} transparent visible={step !== null}>
       <View style={styles.backdrop}>
@@ -61,6 +66,25 @@ export function PaySheet({
                   Held now, paid at the end. Refunded if cancelled.
                 </RText>
               </View>
+              {credit ? (
+                <View style={styles.lines}>
+                  <View style={styles.line}>
+                    <RText color={colors.muted} variant="small">Trip fare</RText>
+                    <RText color={colors.muted} style={styles.tabular} variant="small">{naira(step.fareNgn)}</RText>
+                  </View>
+                  <View style={styles.line}>
+                    <RText color={colors.muted} variant="small">Ride credit</RText>
+                    <RText color={colors.muted} style={styles.tabular} variant="small">{`−${naira(credit.creditNgn)}`}</RText>
+                  </View>
+                  <View style={[styles.line, styles.lineTotal]}>
+                    <RText variant="smallBold">From your wallet</RText>
+                    <RText style={styles.tabular} variant="smallBold">{naira(credit.walletNgn)}</RText>
+                  </View>
+                </View>
+              ) : null}
+              {credit && onPayCash ? (
+                <RText color={colors.muted} variant="small">Choosing Cash? Ride credit is for wallet rides.</RText>
+              ) : null}
               <RButton loading={busy} onPress={onPay} title={`Pay ${naira(step.fareNgn)}`} />
               {/* The money is handled safely: one quiet line under Pay. */}
               <View style={styles.secure}>
@@ -227,6 +251,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   copy: { gap: 4 },
+  lines: { gap: 8, padding: 14, borderRadius: rider.radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  line: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  lineTotal: { paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   tabular: { fontVariant: ["tabular-nums"] },
   account: { gap: 12, paddingVertical: 14, paddingHorizontal: 16 },
   accountCopy: { gap: 2 },

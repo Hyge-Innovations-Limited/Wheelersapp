@@ -1,5 +1,5 @@
 import { Href, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -9,6 +9,9 @@ import { AppScreen } from '@/components/app-screen';
 import { AppText } from '@/components/app-text';
 import { FloatingView } from '@/components/motion';
 import { SectionHeader } from '@/components/SectionHeader';
+import { getAccessTokenWithRetry } from '@/lib/access-token';
+import { getReferralCreditUsed, isBackendConfigured } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useDriverSession } from '@/lib/driver-session';
 import { useResponsive } from '@/lib/responsive';
 import { cashPayout } from '@/lib/cash';
@@ -20,6 +23,37 @@ import { theme } from '@/theme';
 function formatNgn(amount: number): string {
   const kobo = Math.round(amount * 100) % 100 !== 0;
   return `₦${amount.toLocaleString('en-NG', { minimumFractionDigits: kobo ? 2 : 0, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The fee credit this trip used, asked now and once more 4 s later (the payout
+ * may land a moment after this screen opens). 0 on older servers or no answer.
+ */
+function useFeeCreditUsed(rideId: string | null): number {
+  const { getAccessToken } = useAuth();
+  const [usedNgn, setUsedNgn] = useState(0);
+  useEffect(() => {
+    setUsedNgn(0);
+    if (!rideId || !isBackendConfigured()) return;
+    let live = true;
+    const ask = async () => {
+      try {
+        const accessToken = await getAccessTokenWithRetry(getAccessToken);
+        if (!accessToken) return;
+        const used = await getReferralCreditUsed({ accessToken, rideId });
+        if (live && Number.isFinite(used.feeCreditNgn)) setUsedNgn(Math.max(0, used.feeCreditNgn));
+      } catch {
+        // An older server, or no answer: no line.
+      }
+    };
+    void ask();
+    const later = setTimeout(() => void ask(), 4_000);
+    return () => {
+      live = false;
+      clearTimeout(later);
+    };
+  }, [getAccessToken, rideId]);
+  return usedNgn;
 }
 
 export default function DriverPayoutScreen() {
@@ -38,7 +72,10 @@ export default function DriverPayoutScreen() {
   // Cash: the rider pays the driver the whole fare (and any waiting) in the car; Wheelers' share comes off the wallet.
   const cash = ride?.paymentMethod === 'CASH' ? cashPayout(grossFare, fees.driverPayoutNgn) : null;
   const waitingInCash = cash && waiting && !waiting.paid ? waiting.feeNgn : 0;
-  const finalPayout = fees.driverPayoutNgn + (waiting?.paid ? waiting.feeNgn : 0) + waitingInCash;
+  // Referral fee credit that paid this trip's Wheelers fees (14 Dec 2026): back in the wallet as its own line.
+  const feeCreditNgn = useFeeCreditUsed(ride?.rideId ?? null);
+  const finalPayout = fees.driverPayoutNgn + (waiting?.paid ? waiting.feeNgn : 0) + waitingInCash + (cash ? 0 : feeCreditNgn);
+  const owedAfterCredit = cash ? Math.max(0, Math.round((cash.owedNgn - feeCreditNgn) * 100) / 100) : 0;
 
   const handleNextRide = () => {
     clearCompleted();
@@ -117,6 +154,9 @@ export default function DriverPayoutScreen() {
             <SummaryRow color={theme.colors.danger} label="Booking fee" value={`-${formatNgn(fees.bookingFeeNgn)}`} />
           </>
         )}
+        {feeCreditNgn > 0 ? (
+          <SummaryRow color={theme.colors.green} label="Fee credit" value={`+${formatNgn(feeCreditNgn)}`} />
+        ) : null}
         {waiting ? (
           <SummaryRow
             color={waiting.paid || waitingInCash ? theme.colors.green : theme.colors.muted}
@@ -142,8 +182,8 @@ export default function DriverPayoutScreen() {
             {formatNgn(cash ? cash.collectNgn + waitingInCash : finalPayout)}
           </AppText>
         </View>
-        {cash && cash.owedNgn > 0 ? (
-          <SummaryRow color={theme.colors.danger} label="Owed to Wheelers · from your wallet" value={formatNgn(cash.owedNgn)} />
+        {cash && owedAfterCredit > 0 ? (
+          <SummaryRow color={theme.colors.danger} label="Owed to Wheelers · from your wallet" value={formatNgn(owedAfterCredit)} />
         ) : null}
       </AppCard>
 
