@@ -56,6 +56,8 @@ export function moveLine(m: StellarWalletMove): { title: string; amount: string;
 export function moveStatus(m: StellarWalletMove): string | null {
   if (m.status === "FAILED") return "Did not go through. Nothing moved.";
   if (m.status === "SUBMITTED" || m.status === "PENDING") return "On its way";
+  if (m.status === "HELD") return "Held for your ride";
+  if (m.status === "RELEASED") return "Ride cancelled. Nothing moved.";
   return null;
 }
 

@@ -250,6 +250,8 @@ export default function DriverNavigationScreen() {
           />
           {ride.paymentMethod === 'CASH' ? (
             <StatusPill label="CASH" variant="green" />
+          ) : ride.stellarCoin ? (
+            <StatusPill label={`STELLAR · ${ride.stellarCoin}`} variant="green" />
           ) : ride.riderPaid ? (
             <StatusPill label="PAID" variant="green" />
           ) : null}

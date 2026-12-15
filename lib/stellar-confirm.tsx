@@ -22,7 +22,7 @@ export function useStellarConfirm() {
   const pinGate = useWalletPin(token);
 
   const ask = useCallback(
-    async (move: { kind: "swap"; quoteId: string } | ({ kind: "send" } & StellarSendInput)): Promise<StellarApproval | null> => {
+    async (move: { kind: "swap" | "ride"; quoteId: string } | ({ kind: "send" } & StellarSendInput)): Promise<StellarApproval | null> => {
       const accessToken = await token();
       if (!accessToken) throw new Error("Please sign in again.");
       const started = await startStellarApproval({ accessToken, ...move });

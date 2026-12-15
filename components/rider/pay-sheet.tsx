@@ -31,9 +31,12 @@ export function PaySheet({
   addSubtitle,
   waitingNote,
   onPayCash,
+  onPayStellar,
 }: {
   /** Cash to the driver at the end (18 Nov 2026): shown only when given (the server offers cash). */
   onPayCash?: () => void;
+  /** The rider's own Stellar wallet (15 Dec 2026): shown only when given (an open wallet with USDC or NGNC). */
+  onPayStellar?: () => void;
   /** Null hides the sheet. */
   step: PaySheetStep | null;
   /** The booking goes by itself when the money lands (not after the driver changed the price). */
@@ -92,10 +95,11 @@ export function PaySheet({
                 <RText color={colors.muted} style={styles.secureText}>Secure payment</RText>
               </View>
               {onPayCash ? <RButton disabled={busy} onPress={onPayCash} title="Pay cash instead" variant="ghost" /> : null}
+              {onPayStellar ? <RButton disabled={busy} onPress={onPayStellar} title="Pay with Stellar" variant="ghost" /> : null}
               <RLink onPress={onBack} title="Back" />
             </>
           ) : step?.kind === "add" ? (
-            <AddMoney addSubtitle={addSubtitle} autoBook={autoBook} busy={busy} step={step} waitingNote={waitingNote} onBack={onBack} onOpenAddMoney={onOpenAddMoney} onPayCash={onPayCash} />
+            <AddMoney addSubtitle={addSubtitle} autoBook={autoBook} busy={busy} step={step} waitingNote={waitingNote} onBack={onBack} onOpenAddMoney={onOpenAddMoney} onPayCash={onPayCash} onPayStellar={onPayStellar} />
           ) : null}
         </View>
       </View>
@@ -141,10 +145,12 @@ function AddMoney({
   onBack,
   onOpenAddMoney,
   onPayCash,
+  onPayStellar,
   addSubtitle,
   waitingNote,
 }: {
   step: Extract<PaySheetStep, { kind: "add" }>;
+  onPayStellar?: () => void;
   autoBook: boolean;
   busy?: boolean;
   /** Short of money: cash needs none. */
@@ -233,6 +239,7 @@ function AddMoney({
         </View>
       ) : null}
       {onPayCash ? <RButton disabled={busy} onPress={onPayCash} title="Pay cash instead" variant="ghost" /> : null}
+      {onPayStellar ? <RButton disabled={busy} onPress={onPayStellar} title="Pay with Stellar" variant="ghost" /> : null}
       <RLink onPress={onBack} title="Back" />
     </>
   );

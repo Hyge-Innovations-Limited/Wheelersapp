@@ -131,6 +131,8 @@ export type DriverRide = {
   riderPaid?: boolean;
   /** WALLET or CASH — a cash fare is collected in the car, not credited. */
   paymentMethod?: string;
+  /** Paid from the rider's own Stellar wallet (15 Dec 2026): USDC or NGNC, to the driver's Stellar wallet. */
+  stellarCoin?: string;
   riderPhone?: string;
   /** The rider's first name, for "Chat with Ada". Older servers leave it out. */
   riderName?: string;
@@ -1100,6 +1102,7 @@ export function reduceDriverSession(
         riderPaid,
         paymentMethod:
           getString(payload.paymentMethod) ?? offer?.paymentMethod ?? (sameRide ? prev.currentRide?.paymentMethod : undefined),
+        stellarCoin: getString(payload.stellarCoin) ?? (sameRide ? prev.currentRide?.stellarCoin : undefined),
         riderPhone: getString(payload.riderPhone) ?? (sameRide ? prev.currentRide?.riderPhone : undefined),
         riderName: getString(payload.riderName) ?? (sameRide ? prev.currentRide?.riderName : undefined),
         tripCodeRequired:
@@ -1378,6 +1381,7 @@ export function reduceDriverSession(
             durationSeconds: getNumber(payload.durationSeconds),
             // Only the completion carries it (the end ack does not): kept once it came.
             waitingResult: parseWaitingResult(payload) ?? prev.currentRide.waitingResult ?? null,
+            stellarCoin: getString(payload.stellarCoin) ?? prev.currentRide.stellarCoin,
           }
         : prev.currentRide,
     };

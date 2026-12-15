@@ -34,6 +34,10 @@ import { FindingSheet } from "@/components/rider/finding-sheet";
 import { LateOfferCard, useLateOffer } from "@/components/rider/late-offer-card";
 import { OfferCard } from "@/components/rider/offer-card";
 import { PaySheet } from "@/components/rider/pay-sheet";
+import { StellarPaySheet } from "@/components/rider/stellar-pay-sheet";
+import { useStellarWallet } from "@/components/stellar-wallet-bits";
+import { stellarRideOffered } from "@/lib/stellar-ride-pay";
+import type { StellarAcceptPay } from "@/lib/ride-session";
 import {
   PriceCard,
   PriceCardChip,
@@ -377,10 +381,10 @@ export default function MatchingScreen() {
   /* ── actions ───────────────────────────────────────────────────────── */
 
   const handleAccept = useCallback(
-    async (driverId: string, shownNgn: number, method: "wallet" | "cash" = "wallet") => {
+    async (driverId: string, shownNgn: number, method: "wallet" | "cash" | "stellar" = "wallet", stellar?: StellarAcceptPay) => {
       setIsSubmitting(true);
       try {
-        await acceptOffer(driverId, shownNgn, method);
+        await acceptOffer(driverId, shownNgn, method, stellar);
       } catch (acceptError) {
         Alert.alert(
           "Could not accept that offer",
@@ -525,6 +529,14 @@ export default function MatchingScreen() {
   /* ── the pay sheet ─────────────────────────────────────────────────── */
 
   const payOffer = payFor ? offers.find((offer) => offer.driverId === payFor.driverId) : undefined;
+  // Paying from the Stellar wallet: the offer on its sheet, gone when the offer goes or its price moves.
+  const { data: stellarWallet } = useStellarWallet(60_000);
+  const [stellarFor, setStellarFor] = useState<{ rideId: string; driverId: string; fareNgn: number } | null>(null);
+  const stellarOfferNow = stellarFor ? offers.find((offer) => offer.driverId === stellarFor.driverId) : undefined;
+  const stellarOffer = stellarFor && stellarOfferNow && stellarOfferNow.counterOfferNgn === stellarFor.fareNgn && status === "bidding" ? stellarFor : null;
+  useEffect(() => {
+    if (stellarFor && !stellarOffer) setStellarFor(null);
+  }, [stellarFor, stellarOffer]);
   const payStep =
     payOffer && status === "bidding" ? paySheetStep(balanceNgn, payOffer.counterOfferNgn) : null;
   const payStepKind = payStep?.kind ?? null;
@@ -609,6 +621,7 @@ export default function MatchingScreen() {
   }, [payDriverId, notifyPaySheet]);
 
   const paySheet = (
+    <>
     <PaySheet
       autoBook={payFor?.priceChanged !== true}
       busy={isSubmitting}
@@ -637,8 +650,31 @@ export default function MatchingScreen() {
             }
           : undefined
       }
+      // The rider's own Stellar wallet (15 Dec 2026), when it is open with USDC or NGNC: its own sheet.
+      onPayStellar={
+        stellarRideOffered(stellarWallet) && currentRide?.rideId
+          ? () => {
+              const rideId = currentRide?.rideId;
+              if (!payOffer || !payStep || !rideId) return;
+              setStellarFor({ rideId, driverId: payOffer.driverId, fareNgn: payStep.fareNgn });
+              setPayFor(null);
+            }
+          : undefined
+      }
       step={payStep}
     />
+    <StellarPaySheet
+      busy={isSubmitting}
+      offer={stellarOffer}
+      onBack={() => setStellarFor(null)}
+      onPay={(pay) => {
+        if (!stellarOffer) return;
+        setAcceptingFor(stellarOffer.driverId);
+        setStellarFor(null);
+        void handleAccept(stellarOffer.driverId, stellarOffer.fareNgn, "stellar", pay);
+      }}
+    />
+    </>
   );
 
   const autoBookSheet = (

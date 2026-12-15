@@ -30,7 +30,7 @@ export function cashPayout(fareNgn: number, driverPayoutNgn: number): { collectN
   return { collectNgn: fare, owedNgn: Math.round((fare - payout) * 100) / 100 };
 }
 
-/** The accept's paymentMethod: the server reads 'cash' as CASH, anything else as the wallet. */
-export function acceptPaymentMethod(method: 'wallet' | 'cash' | undefined): 'cash' | 'wallet_balance' {
-  return method === 'cash' ? 'cash' : 'wallet_balance';
+/** The accept's paymentMethod: the server reads 'cash' as CASH, 'stellar' as the Stellar wallet, anything else as the wallet. */
+export function acceptPaymentMethod(method: 'wallet' | 'cash' | 'stellar' | undefined): 'cash' | 'wallet_balance' | 'stellar' {
+  return method === 'cash' ? 'cash' : method === 'stellar' ? 'stellar' : 'wallet_balance';
 }

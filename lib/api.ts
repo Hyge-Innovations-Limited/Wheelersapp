@@ -2620,6 +2620,8 @@ export interface StellarWalletBalance {
   coin: StellarCoin;
   amount: string;
   spendable: string;
+  /** Locked for the ride you are on (paid at the end). Older servers: absent. */
+  heldForRide?: string;
   ngn: number | null;
   trusted: boolean;
 }
@@ -2627,7 +2629,8 @@ export interface StellarWalletBalance {
 export interface StellarWalletMove {
   id: string;
   kind: "DEPOSIT" | "SEND" | "SWAP" | "TRUST" | "RIDE_PAY" | "RIDE_EARN";
-  status: "PENDING" | "SUBMITTED" | "CONFIRMED" | "FAILED";
+  /** HELD: locked for a ride, paid at the end. RELEASED: the ride was cancelled, nothing moved. */
+  status: "PENDING" | "SUBMITTED" | "CONFIRMED" | "FAILED" | "HELD" | "RELEASED";
   asset: StellarCoin;
   amount: string;
   toAsset: StellarCoin | null;
@@ -2719,9 +2722,27 @@ export async function checkStellarSend(input: { accessToken: string } & StellarS
   return postJson("/stellar-wallet/send/check", send, { accessToken, fallbackError: "Could not check that send." });
 }
 
+/** One driver's offer in USDC or NGNC: the naira fare at today's price, held 2 minutes while the rider confirms. */
+export interface StellarRideQuote {
+  quoteId: string;
+  rideId: string;
+  coin: "USDC" | "NGNC";
+  amount: string;
+  fareNgn: number;
+  rateNgn: number;
+  usd: number;
+  wheelersFee: 0;
+  expiresAt: string;
+}
+
+export async function quoteStellarRide(input: { accessToken: string; rideId: string; driverId: string; fareNgn: number; coin: "USDC" | "NGNC" }): Promise<StellarRideQuote> {
+  const { accessToken, ...body } = input;
+  return postJson<StellarRideQuote>("/stellar-wallet/ride/quote", body, { accessToken, fallbackError: "Could not get a price." });
+}
+
 /** A passkey challenge for one move. `options` is null when this person has no passkey (then the PIN). */
 export async function startStellarApproval(
-  input: { accessToken: string } & ({ kind: "swap"; quoteId: string } | ({ kind: "send" } & StellarSendInput)),
+  input: { accessToken: string } & ({ kind: "swap" | "ride"; quoteId: string } | ({ kind: "send" } & StellarSendInput)),
 ): Promise<{ challengeId: string | null; options: Record<string, unknown> | null }> {
   const { accessToken, ...body } = input;
   return postJson("/stellar-wallet/approve", body, { accessToken, fallbackError: "Could not start the confirmation." });

@@ -1,5 +1,9 @@
 import { AppState } from 'react-native';
 import { isPaySheetError } from '@/lib/pay-sheet-signal';
+import type { StellarApproval } from '@/lib/api';
+
+/** A ride paid on Stellar: the quote the rider confirmed (POST /stellar-wallet/ride/quote) and their yes to it. */
+export type StellarAcceptPay = { quoteId: string; approval: StellarApproval };
 import * as Crypto from 'expo-crypto';
 import {
   applyRiderCounter,
@@ -222,7 +226,8 @@ type RideSessionContextValue = {
   error: string | null;
   requestRide: (itinerary: RideItinerary, options?: { offerNgn?: number; autoAccept?: boolean; tripDetails?: TripDetails }) => Promise<void>;
   /** Take a driver's bid — this is what actually books the ride. */
-  acceptOffer: (driverId: string, shownNgn?: number, method?: 'wallet' | 'cash') => Promise<void>;
+  /** method 'stellar': paid from the rider's own Stellar wallet, with the quote they confirmed and their yes to it. */
+  acceptOffer: (driverId: string, shownNgn?: number, method?: 'wallet' | 'cash' | 'stellar', stellar?: StellarAcceptPay) => Promise<void>;
   /** Counter a specific driver with a different price. */
   counterOffer: (driverId: string, amountNgn: number) => Promise<void>;
   /** Move the rider's own price and re-offer the trip to every driver. */
@@ -1518,7 +1523,8 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
    * driver they won.
    */
   const acceptOffer = useCallback(
-    async (driverId: string, shownNgn?: number, method: 'wallet' | 'cash' = 'wallet'): Promise<void> => {
+    async (driverId: string, shownNgn?: number, method: 'wallet' | 'cash' | 'stellar' = 'wallet', stellar?: StellarAcceptPay): Promise<void> => {
+      if (method === 'stellar' && !stellar) throw new Error('Confirm the Stellar payment first.');
       const ride = currentRideRef.current;
       const offer = ride?.offers?.find((item) => item.driverId === driverId);
 
@@ -1542,6 +1548,8 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
         agreedFareNgn,
         // Cash (18 Nov 2026): nothing held; the rider pays the driver in the car.
         paymentMethod: acceptPaymentMethod(method),
+        // Stellar (15 Dec 2026): the coins are locked now, paid at the end.
+        ...(method === 'stellar' && stellar ? { stellarQuoteId: stellar.quoteId, stellarApproval: stellar.approval } : {}),
       });
       offersBeforeAcceptRef.current = ride.offers ?? null;
       confirmingDriverRef.current = offer.driverId;

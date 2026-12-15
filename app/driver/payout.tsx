@@ -182,7 +182,9 @@ export default function DriverPayoutScreen() {
           <AppText variant="bodyMedium">
             {cash
               ? 'Collect in cash'
-              : ride?.paymentMethod === 'XLM'
+              : ride?.stellarCoin
+                ? `Paid in ${ride.stellarCoin} to your Stellar wallet`
+                : ride?.paymentMethod === 'XLM'
                 ? 'Paid in XLM to your Stellar wallet'
                 : 'Credited to wallet'}
           </AppText>
