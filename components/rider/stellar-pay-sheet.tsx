@@ -133,8 +133,8 @@ export function StellarPaySheet({
           </View>
 
           <View accessibilityLiveRegion="polite" style={styles.price}>
-            {loading ? (
-              <ActivityIndicator color={stellarColors.crypto} />
+            {loading || (!coin && !error) ? (
+              <ActivityIndicator accessibilityLabel="Getting the price" color={stellarColors.crypto} />
             ) : quote ? (
               <>
                 <RText style={styles.tabular} variant="heading">{`${coinText(quote.amount, quote.coin)} ${quote.coin}`}</RText>
