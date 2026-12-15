@@ -10,6 +10,8 @@ import { useDepositAccount } from "@/components/rider/deposit-account";
 import { RButton, RCard, RLink, RScreen, RText, rider } from "@/components/rider/kit";
 import { RideCreditCard } from "@/components/rider/ride-credit-card";
 import { TransactionRow } from "@/components/rider/transaction-row";
+import { StellarWalletBody } from "@/components/stellar-wallet-body";
+import { useStellarWallet } from "@/components/stellar-wallet-bits";
 import { groupAccountNumber, money } from "@/components/rider/wallet-format";
 import { useWalletOverview } from "@/lib/wallet-overview";
 import { useWalletTransactions } from "@/lib/wallet-transactions";
@@ -34,6 +36,10 @@ export default function WalletScreen() {
   const deposit = useDepositAccount({ provision: true });
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The Stellar wallet (mainnet): a second tab only when the server has it on for this rider.
+  const stellarWallet = useStellarWallet(60_000);
+  const [tab, setTab] = useState<"naira" | "stellar">("naira");
+  const showStellar = Boolean(stellarWallet.data?.enabled) && tab === "stellar";
   const handledRedirectRef = useRef<string | null>(null);
 
   const redirectReason = firstParam(params.redirectReason);
@@ -73,17 +79,18 @@ export default function WalletScreen() {
 
   const refreshTransactions = transactions.refresh;
   const reloadDeposit = deposit.reload;
+  const refreshStellar = stellarWallet.refresh;
 
   // No fetch on coming back: money that moved (added, withdrawn, a ride) is already here, live (lib/wallet-live.ts).
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshWalletOverview(), refreshTransactions(), reloadDeposit()]);
+      await Promise.all([refreshWalletOverview(), refreshTransactions(), reloadDeposit(), refreshStellar()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshTransactions, refreshWalletOverview, reloadDeposit]);
+  }, [refreshStellar, refreshTransactions, refreshWalletOverview, reloadDeposit]);
 
   const account = deposit.status === "ready" ? deposit.account : null;
 
@@ -126,6 +133,25 @@ export default function WalletScreen() {
         Wallet
       </RText>
 
+      {stellarWallet.data?.enabled ? (
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {(["naira", "stellar"] as const).map((t) => (
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === t }}
+              key={t}
+              onPress={() => setTab(t)}
+              style={[styles.tab, tab === t ? styles.tabOn : null]}>
+              <RText color={tab === t ? rider.colors.ink : rider.colors.muted} variant="smallBold">
+                {t === "naira" ? "Naira" : "Stellar"}
+              </RText>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {showStellar ? <StellarWalletBody /> : (
+      <>
       <RCard style={styles.balanceCard} tone="ink">
         <View style={styles.balanceCopy}>
           <View style={styles.balanceHead}>
@@ -249,6 +275,8 @@ export default function WalletScreen() {
           </RText>
         ) : null}
       </View>
+      </>
+      )}
     </RScreen>
   );
 }
@@ -294,6 +322,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   copyText: { fontFamily: rider.fonts.bold, fontSize: 14, color: rider.colors.card },
+
+  tabs: { flexDirection: "row", backgroundColor: rider.colors.line, borderRadius: 12, padding: 3 },
+  tab: { flex: 1, alignItems: "center", paddingVertical: 8, borderRadius: 10 },
+  tabOn: { backgroundColor: rider.colors.card },
 
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   empty: { paddingVertical: 12 },

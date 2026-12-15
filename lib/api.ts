@@ -2607,3 +2607,135 @@ export async function getRiderActiveRide(input: { accessToken: string }): Promis
     fallbackError: "Could not load your current trip.",
   });
 }
+
+// ── Stellar wallet on mainnet (15 Dec 2026) ───────────────────────────────
+// Each person's own Stellar account, funded by them (3 XLM opens it); USDC
+// and NGNC; swaps at the market price; Wheelers takes no fee. Every move out
+// is confirmed with the passkey (or the wallet PIN without one). Older
+// servers and anyone not switched on get { enabled: false }: nothing shows.
+
+export type StellarCoin = "XLM" | "USDC" | "NGNC";
+
+export interface StellarWalletBalance {
+  coin: StellarCoin;
+  amount: string;
+  spendable: string;
+  ngn: number | null;
+  trusted: boolean;
+}
+
+export interface StellarWalletMove {
+  id: string;
+  kind: "DEPOSIT" | "SEND" | "SWAP" | "TRUST" | "RIDE_PAY" | "RIDE_EARN";
+  status: "PENDING" | "SUBMITTED" | "CONFIRMED" | "FAILED";
+  asset: StellarCoin;
+  amount: string;
+  toAsset: StellarCoin | null;
+  toAmount: string | null;
+  counterparty: string | null;
+  memo: string | null;
+  rideId: string | null;
+  txHash: string | null;
+  explorerUrl: string | null;
+  createdAt: string;
+  note: string | null;
+}
+
+export interface StellarWalletMe {
+  enabled: boolean;
+  network?: "mainnet";
+  openWithXlm?: number;
+  prices?: { usdPerXlm: number; ngnPerUsd: number; at: string } | null;
+  account?: {
+    publicKey: string;
+    state: "waiting" | "short" | "opening" | "open";
+    needXlm: number;
+    balances: StellarWalletBalance[];
+    worthNgn: number | null;
+    takeRides: boolean;
+    explorerUrl: string;
+  } | null;
+  limit?: { dailyUsd: number; usedUsd: number; leftUsd: number } | null;
+  history?: StellarWalletMove[];
+}
+
+export interface StellarBuyOption {
+  id: string;
+  name: string;
+  url: string;
+  coins: StellarCoin[];
+  naira: boolean;
+}
+
+export interface StellarSwapQuote {
+  quoteId: string;
+  from: StellarCoin;
+  to: StellarCoin;
+  amount: string;
+  destAmount: string;
+  destMin: string;
+  rate: string;
+  usd: number;
+  wheelersFee: number;
+  expiresAt: string;
+}
+
+export interface StellarSendInput {
+  asset: StellarCoin;
+  amount: string;
+  destination: string;
+  memo?: string;
+  /** Made once per send on this phone: the same send asked twice is one send. */
+  requestId: string;
+}
+
+export type StellarApproval = { challengeId: string; response: Record<string, unknown> } | { pin: string };
+
+export async function getStellarWallet(input: { accessToken: string }): Promise<StellarWalletMe> {
+  return getJson<StellarWalletMe>("/stellar-wallet/me", { accessToken: input.accessToken, fallbackError: "Could not load your Stellar wallet." })
+    .catch((error: unknown) => {
+      // An older server has no such page: the same as switched off.
+      if (error instanceof ApiError && error.status === 404) return { enabled: false };
+      throw error;
+    });
+}
+
+export async function openStellarWallet(input: { accessToken: string }): Promise<StellarWalletMe> {
+  return postJson<StellarWalletMe>("/stellar-wallet/open", {}, { accessToken: input.accessToken, fallbackError: "Could not open your Stellar wallet." });
+}
+
+export async function getStellarBuyOptions(input: { accessToken: string }): Promise<{ openWithXlm: number; options: StellarBuyOption[] }> {
+  return getJson("/stellar-wallet/buy-options", { accessToken: input.accessToken, fallbackError: "Could not load where to buy." });
+}
+
+export async function quoteStellarSwap(input: { accessToken: string; from: StellarCoin; to: StellarCoin; amount: string }): Promise<StellarSwapQuote> {
+  return postJson<StellarSwapQuote>("/stellar-wallet/swap/quote", { from: input.from, to: input.to, amount: input.amount }, {
+    accessToken: input.accessToken, fallbackError: "Could not get a price.",
+  });
+}
+
+export async function checkStellarSend(input: { accessToken: string } & StellarSendInput): Promise<{ ok: true; usd: number; opensAccount: boolean; networkFeeXlm: string }> {
+  const { accessToken, ...send } = input;
+  return postJson("/stellar-wallet/send/check", send, { accessToken, fallbackError: "Could not check that send." });
+}
+
+/** A passkey challenge for one move. `options` is null when this person has no passkey (then the PIN). */
+export async function startStellarApproval(
+  input: { accessToken: string } & ({ kind: "swap"; quoteId: string } | ({ kind: "send" } & StellarSendInput)),
+): Promise<{ challengeId: string | null; options: Record<string, unknown> | null }> {
+  const { accessToken, ...body } = input;
+  return postJson("/stellar-wallet/approve", body, { accessToken, fallbackError: "Could not start the confirmation." });
+}
+
+export async function stellarSwap(input: { accessToken: string; quoteId: string; approval: StellarApproval }): Promise<{ move: StellarWalletMove }> {
+  return postJson("/stellar-wallet/swap", { quoteId: input.quoteId, approval: input.approval }, { accessToken: input.accessToken, fallbackError: "The swap did not go through." });
+}
+
+export async function stellarSend(input: { accessToken: string; approval: StellarApproval } & StellarSendInput): Promise<{ move: StellarWalletMove }> {
+  const { accessToken, ...body } = input;
+  return postJson("/stellar-wallet/send", body, { accessToken, fallbackError: "It did not go through." });
+}
+
+export async function setStellarTakeRides(input: { accessToken: string; on: boolean }): Promise<{ takeRides: boolean }> {
+  return postJson("/stellar-wallet/take-rides", { on: input.on }, { accessToken: input.accessToken, fallbackError: "Could not change that." });
+}
