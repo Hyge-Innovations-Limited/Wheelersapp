@@ -479,9 +479,9 @@ async function fetchGoogleAutocompletePredictions(
     includedRegionCodes: ["ng"],
   };
 
-  // Rides are taken in Lagos only: suggestions stay inside it. (A restriction
-  // and a bias cannot both be sent; within Lagos, Google's own order is kept.)
-  body.locationRestriction = {
+  // Places anywhere in Nigeria, leaning to Lagos (Timi, 16 Dec 2026): a place
+  // outside Lagos is found, and picking it says "Wheelers is only in Lagos for now".
+  body.locationBias = {
     rectangle: {
       low: { latitude: LAGOS_BOX.south, longitude: LAGOS_BOX.west },
       high: { latitude: LAGOS_BOX.north, longitude: LAGOS_BOX.east },
