@@ -250,9 +250,8 @@ export default function DriverNavigationScreen() {
           />
           {ride.paymentMethod === 'CASH' ? (
             <StatusPill label="CASH" variant="green" />
-          ) : ride.stellarCoin ? (
-            <StatusPill label={`STELLAR · ${ride.stellarCoin}`} variant="green" />
-          ) : ride.riderPaid ? (
+          ) : ride.riderPaid || ride.stellarCoin || ride.paymentMethod === 'XLM' ? (
+            // No crypto for drivers (Timi, 17 Dec 2026): a ride paid on Stellar is just PAID.
             <StatusPill label="PAID" variant="green" />
           ) : null}
         </View>

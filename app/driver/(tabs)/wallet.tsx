@@ -11,13 +11,12 @@ import {
   getDriverEarnings,
   provisionVirtualAccount,
   type DriverEarningsResponse,
-  type ProvisionVirtualAccountResponse, getStellarMe, type StellarMeResponse } from '@/lib/api';
+  type ProvisionVirtualAccountResponse } from '@/lib/api';
 import { useResponsive } from '@/lib/responsive';
 import { useAppTheme } from '@/lib/theme-context';
 import { driverOwed } from '@/lib/cash';
 import { invalidateWalletCache, useWalletOverview } from '@/lib/wallet-overview';
 import { useCachedQuery } from '@/lib/cached-query';
-import { nairaText, useStellarWallet } from '@/components/stellar-wallet-bits';
 import { theme } from '@/theme';
 
 function formatNgn(amount: number): string {
@@ -85,14 +84,8 @@ export default function DriverWalletTabScreen() {
     staleMs: 24 * 60 * 60 * 1000,
     storage: 'secure',
   });
-  // Stellar Testnet: the card shows only when the server has it switched on.
-  const stellar = useCachedQuery<StellarMeResponse>({
-    key: 'stellar.me',
-    fetcher: (accessToken) => getStellarMe({ accessToken }),
-    staleMs: 60_000,
-  });
-  // The Stellar wallet on mainnet (15 Dec 2026): its row shows only when the server has it on for this driver.
-  const mainnet = useStellarWallet(60_000);
+  // No crypto for drivers (Timi, 17 Dec 2026): the Stellar Testnet card and the Stellar wallet row are gone from here.
+  // A driver's money is naira in this wallet, whatever the rider paid with.
   const earnings = earningsQuery.data;
   const loadingEarnings = earningsQuery.loading;
   const account = accountQuery.data;
@@ -271,47 +264,6 @@ export default function DriverWalletTabScreen() {
         <ArrowUpIcon size={responsive.scale(18)} />
         <AppText variant="label" color={theme.colors.white} numberOfLines={1}>Withdraw</AppText>
       </Pressable>
-
-      {/* ── Stellar wallet (mainnet): only when the server has it on for this driver ── */}
-      {mainnet.data?.enabled ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: '/stellar-wallet', params: { side: 'driver' } } as never)}
-          style={({ pressed }) => [
-            styles.earningsCard,
-            { padding: responsive.scale(16), gap: responsive.scale(8) },
-            isDark && { backgroundColor: theme.colors.darkSurface },
-            pressed && styles.btnPressed,
-          ]}>
-          <View style={styles.earningsLeft}>
-            <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>Stellar wallet · Mainnet</AppText>
-            <AppText variant="h3" numberOfLines={1}>
-              {mainnet.data.account?.state === 'open' ? nairaText(mainnet.data.account.worthNgn) : mainnet.data.account ? 'Waiting for XLM' : 'Open your Stellar wallet'}
-            </AppText>
-          </View>
-          <AppText variant="h3" color={theme.colors.orange}>›</AppText>
-        </Pressable>
-      ) : null}
-
-      {/* ── Stellar Testnet (grant demo): only when the server has it on ── */}
-      {stellar.data?.enabled ? (
-        <Pressable
-          onPress={() => router.push('/driver/stellar' as Href)}
-          style={({ pressed }) => [
-            styles.earningsCard,
-            { padding: responsive.scale(16), gap: responsive.scale(8) },
-            isDark && { backgroundColor: theme.colors.darkSurface },
-            pressed && styles.btnPressed,
-          ]}>
-          <View style={styles.earningsLeft}>
-            <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>Stellar Testnet</AppText>
-            <AppText variant="h3" numberOfLines={1}>
-              {stellar.data.account?.balanceXlm ? `${Number(stellar.data.account.balanceXlm).toLocaleString('en-NG', { maximumFractionDigits: 2 })} XLM` : 'Opening…'}
-            </AppText>
-          </View>
-          <AppText variant="h3" color={theme.colors.orange}>›</AppText>
-        </Pressable>
-      ) : null}
 
       {/* ── Earnings quick card ── */}
       <Pressable
