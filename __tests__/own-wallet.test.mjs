@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'wheelers-own-wallet-'));
 const entry = join(dir, 'entry.ts');
-writeFileSync(entry, ['keys', 'stellar', 'solana', 'base', 'proof', 'encode', 'amounts'].map((m) => `export * from ${JSON.stringify(join(projectRoot, 'lib/own-wallet', m))};`).join('\n'));
+writeFileSync(entry, ['keys', 'stellar', 'solana', 'base', 'proof', 'encode', 'amounts', 'assets'].map((m) => `export * from ${JSON.stringify(join(projectRoot, 'lib/own-wallet', m))};`).join('\n'));
 const outFile = join(dir, 'out.cjs');
 execFileSync('npx', ['esbuild', entry, '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
 const require = createRequire(import.meta.url);
@@ -117,4 +117,65 @@ test('amounts: typed text to units and back; Max on the chain\'s own coin leaves
   assert.equal(W.maxSendable('SOL', 'solana', 50n, 50n, 100n), 0n);
   assert.equal(W.dollars(3), '$3');
   assert.equal(W.dollars(1.5), '$1.50');
+});
+
+test('swaps the phone signs match stellar-sdk and ethers byte for byte (Stellar path payment; Base approve + Uniswap)', async () => {
+  const k = await W.keysFrom(ABOUT);
+  const stellar = W.signStellar(
+    { source: k.stellar.address, sequence: '1234', fee: 100, network: 'test', maxTime: 1800000000, op: { type: 'swap', send: 'XLM', units: 100_000_000n, least: 12_000_000n, path: [{ code: 'EURC', issuer: 'GB3Q6QDZYTHWT7E5PVS3W7FUT5GVAFC5KSZFFLPU25GO7VTC3NM2ZTVO' }] } },
+    k.stellar.secret,
+    k.stellar.publicKey,
+  );
+  assert.equal(stellar.xdr, F.stellarSwapXdr);
+
+  const fees = { network: 'test', maxFeePerGas: 11_000_000n, maxPriorityFeePerGas: 1_000_000n };
+  const approve = W.signBaseCall({ ...fees, to: W.USDC_TOKEN.test, value: 0n, data: W.approveData(W.SWAP_ROUTER.test, 2_000_000n), nonce: 3n, gas: 70_000n }, k.base.privateKey);
+  assert.equal(approve.raw, F.baseApproveRaw);
+  const data = W.multicallData(1800000000n, [
+    W.exactInputSingleData({ tokenIn: W.USDC_TOKEN.test, tokenOut: W.WETH, poolFee: 500, recipient: W.ADDRESS_THIS, amountIn: 2_000_000n, least: 400_000_000_000_000n }),
+    W.unwrapWethData(400_000_000_000_000n, k.base.address),
+  ]);
+  assert.equal(W.signBaseCall({ ...fees, to: W.SWAP_ROUTER.test, value: 0n, data, nonce: 4n, gas: 300_000n }, k.base.privateKey).raw, F.baseSwapRaw);
+  // Sends still sign exactly as before (moved onto signBaseCall).
+  assert.equal(W.signBase({ network: 'test', coin: 'USDC', to: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94', units: 2_500_000n, nonce: 3n, gas: 80_000n, maxFeePerGas: 11_000_000n, maxPriorityFeePerGas: 1_000_000n }, k.base.privateKey).raw, F.baseUsdcRaw);
+  // A swap with nothing to get back is never built.
+  assert.throws(() => W.signStellar({ source: k.stellar.address, sequence: '1', fee: 100, network: 'test', maxTime: 1, op: { type: 'swap', send: 'XLM', units: 1n, least: 0n, path: [] } }, k.stellar.secret, k.stellar.publicKey));
+});
+
+test('a Jupiter swap is signed only when this wallet alone signs and pays for it', async () => {
+  const k = await W.keysFrom(ABOUT);
+  const me = W.fromBase58(k.solana.address);
+  const other = new Uint8Array(32).fill(5);
+  assert.notDeepEqual(other, me);
+  const v0 = (payer, signers = 1) => Uint8Array.from([0x80, signers, 0, 1, 2, ...payer, ...new Uint8Array(32).fill(9), ...new Uint8Array(32).fill(7), 1, 1, 0, 1, 9, 1, ...new Uint8Array(32).fill(3), 1, 0, 1, 1]);
+  const unsigned = (msg) => W.base64(Uint8Array.from([1, ...new Uint8Array(64), ...msg]));
+  const out = W.signPrepared(unsigned(v0(me)), k.solana.address, k.solana.secret);
+  const bytes = W.fromBase64(out.tx);
+  assert.deepEqual(bytes.subarray(65), v0(me), 'the message is left exactly as it came');
+  assert.equal(out.id, W.base58(bytes.subarray(1, 65)));
+  assert.throws(() => W.signPrepared(unsigned(v0(other)), k.solana.address, k.solana.secret), /not one to sign/);
+  assert.throws(() => W.signPrepared(unsigned(v0(me, 2)), k.solana.address, k.solana.secret), /not one to sign/);
+});
+
+test('coins, MetaMask style: USDC is one row across networks (7 and 6 places), biggest first, unread never shown as 0', () => {
+  const chains = [
+    { chain: 'stellar', read: true, exists: true, usdcReady: true, coins: [{ coin: 'USDC', decimals: 7, units: '15000000', ngn: 2250 }, { coin: 'XLM', decimals: 7, units: '25000000', ngn: 1500 }] },
+    { chain: 'solana', read: true, exists: true, usdcReady: true, coins: [{ coin: 'USDC', decimals: 6, units: '250000', ngn: 375 }, { coin: 'SOL', decimals: 9, units: '0', ngn: 0 }] },
+    { chain: 'base', read: true, exists: true, usdcReady: true, coins: [{ coin: 'USDC', decimals: 6, units: '3000000', ngn: 4500 }, { coin: 'ETH', decimals: 18, units: '1000000000000000', ngn: 6000 }] },
+  ];
+  const all = W.assetsOf(chains);
+  assert.deepEqual(all.map((a) => [a.coin, a.amount, a.ngn]), [['USDC', '4.75', 7125], ['ETH', '0.001', 6000], ['XLM', '2.5', 1500], ['SOL', '0', 0]]);
+  assert.equal(W.totalNgn(all), 14625);
+  assert.deepEqual(W.assetsOf(chains, 'base').map((a) => [a.coin, a.amount]), [['ETH', '0.001'], ['USDC', '3']]);
+  assert.equal(W.ngnPerCoin(chains, 'ETH'), 6000000);
+  const unread = chains.map((c) => (c.chain === 'solana' ? { ...c, read: false } : c));
+  const u = W.assetsOf(unread).find((a) => a.coin === 'USDC');
+  assert.equal(u.amount, null);
+  assert.equal(u.ngn, null);
+  assert.equal(W.totalNgn(W.assetsOf(unread)), null);
+  assert.equal(W.amountFor(1n, 18), '<0.000001');
+  assert.equal(W.amountFor(1234567890000000000000n, 18), '1,234.56789');
+  const moves = [{ coin: 'USDC', toCoin: 'ETH', chain: 'base', kind: 'swap' }, { coin: 'XLM', toCoin: null, chain: 'stellar', kind: 'send' }];
+  assert.equal(W.movesFor(moves, 'ETH').length, 1, 'a swap into ETH shows on ETH');
+  assert.equal(W.movesFor(moves, undefined, 'stellar').length, 1);
 });

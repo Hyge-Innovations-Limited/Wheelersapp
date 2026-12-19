@@ -1,7 +1,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha2";
 
-import { base58, base64, concat, fromBase58, utf8 } from "./encode";
+import { base58, base64, concat, fromBase58, fromBase64, utf8 } from "./encode";
 
 /**
  * Building and signing a Solana send on the phone (a legacy transaction,
@@ -148,4 +148,22 @@ export function signSolana(s: SolanaSend, secret: Uint8Array): { tx: string; id:
 /** Phantom's signMessage: the message bytes themselves. */
 export function signSolanaMessage(text: string, secret: Uint8Array): Uint8Array {
   return ed25519.sign(utf8(text), secret);
+}
+
+/**
+ * Signs a transaction built elsewhere (a Jupiter swap, fetched by our server
+ * for this address). Only if this wallet is the one signer and pays the fee;
+ * the server passes it on only if it is exactly the transaction it fetched.
+ */
+export function signPrepared(unsignedBase64: string, from: string, secret: Uint8Array): { tx: string; id: string } {
+  const bytes = fromBase64(unsignedBase64);
+  if (bytes[0] !== 1) throw new Error("That swap is not one to sign here.");
+  const msg = bytes.subarray(65);
+  const h = msg[0] & 0x80 ? 1 : 0;
+  if (h && (msg[0] & 0x7f) !== 0) throw new Error("That swap is not one to sign here.");
+  const required = msg[h];
+  const payer = base58(msg.subarray(h + 4, h + 36));
+  if (required !== 1 || msg[h + 3] < 1 || payer !== from) throw new Error("That swap is not one to sign here.");
+  const signature = ed25519.sign(msg, secret);
+  return { tx: base64(concat(Uint8Array.of(1), signature, msg)), id: base58(signature) };
 }

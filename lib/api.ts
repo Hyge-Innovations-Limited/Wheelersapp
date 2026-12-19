@@ -2912,11 +2912,15 @@ export interface OwnChainRow {
 export interface OwnSend {
   id: string;
   chain: OwnChain;
-  kind: "send" | "enable-usdc";
+  kind: "send" | "swap" | "enable-usdc";
   coin: OwnCoin;
   units: string;
   amount: string;
   to: string;
+  /** A swap: the coin bought and the least it gets. */
+  toCoin?: OwnCoin | null;
+  toUnits?: string | null;
+  toAmount?: string | null;
   status: "SUBMITTED" | "SUCCESS" | "FAILED";
   txHash: string;
   link: string | null;
@@ -2962,6 +2966,30 @@ export async function ownSendInfo(input: { accessToken: string; chain: OwnChain;
 export async function ownSend(input: { accessToken: string; chain: OwnChain; signed: string; requestId: string; to?: string }): Promise<{ move: OwnSend }> {
   const { accessToken, ...body } = input;
   return postJson("/wallet/own/send", body, { accessToken, fallbackError: "Not sent. Your coins have not moved." });
+}
+
+/** A swap's price, one coin for the other on the same network, and what the phone needs to build it. */
+export interface OwnSwapQuote {
+  chain: OwnChain;
+  from: OwnCoin;
+  to: OwnCoin;
+  inUnits: string;
+  outUnits: string;
+  /** The least it gets (the price less 0.5%); below that it does not happen. */
+  minOutUnits: string;
+  /** About what the network takes, in the network's own coin. */
+  feeUnits: string;
+  build: Record<string, unknown>;
+}
+
+export async function ownSwapQuote(input: { accessToken: string; chain: OwnChain; from: OwnCoin; units: string }): Promise<OwnSwapQuote> {
+  const { accessToken, chain, from, units } = input;
+  return getJson(`/wallet/own/swap-quote?chain=${chain}&from=${from}&units=${encodeURIComponent(units)}`, { accessToken, fallbackError: "Could not get a price. Try again." });
+}
+
+export async function ownSwap(input: { accessToken: string; chain: OwnChain; signed: string | string[]; requestId: string; quoteId?: string }): Promise<{ move: OwnSend }> {
+  const { accessToken, ...body } = input;
+  return postJson("/wallet/own/swap", body, { accessToken, fallbackError: "Not swapped. Your coins have not moved." });
 }
 
 export async function getOwnMove(input: { accessToken: string; id: string }): Promise<{ move: OwnSend }> {

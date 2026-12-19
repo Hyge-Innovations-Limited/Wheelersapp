@@ -7,22 +7,25 @@ import {
   keepOwnAddresses,
   ownSend,
   ownSendInfo,
+  ownSwap,
+  ownSwapQuote,
   ownWalletChallenge,
   type OwnChain,
   type OwnChainRow,
   type OwnCoin,
   type OwnSend,
+  type OwnSwapQuote,
   type OwnWalletMe,
 } from "@/lib/api";
 import { tokenSubject } from "@/lib/cache-store";
 import { patchCached, useCachedQuery } from "@/lib/cached-query";
 
 import { NATIVE } from "./amounts";
-import { signBase } from "./base";
+import { ADDRESS_THIS, SWAP_ROUTER, USDC_TOKEN, WETH, approveData, exactInputSingleData, multicallData, signBase, signBaseCall, unwrapWethData } from "./base";
 import { addressesOf, type ChainKeys } from "./keys";
 import { proveAddresses } from "./proof";
-import { signSolana, usdcAccountOf } from "./solana";
-import { signStellar } from "./stellar";
+import { signPrepared, signSolana, usdcAccountOf } from "./solana";
+import { signStellar, type StellarHop } from "./stellar";
 import { unlock } from "./vault";
 
 /**
@@ -158,6 +161,78 @@ export async function signAndSendPlan(accessToken: string, userId: string, plan:
     ).raw;
   }
   const { move } = await ownSend({ accessToken, chain: plan.chain, signed, requestId, to: plan.to });
+  return followSend(accessToken, move);
+}
+
+/** A swap's price now: one coin for the other on the same network. */
+export function quoteSwap(accessToken: string, chain: OwnChain, from: OwnCoin, units: bigint): Promise<OwnSwapQuote> {
+  return ownSwapQuote({ accessToken, chain, from, units: units.toString() });
+}
+
+const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * Signs the swap on this phone (after Face ID / fingerprint / passcode) and
+ * hands it to the server to pass on. Built here from the price, back into this
+ * same wallet; only Solana's comes ready-made (Jupiter), and is signed only if
+ * this wallet alone signs and pays for it.
+ */
+export async function signAndSwap(accessToken: string, userId: string, q: OwnSwapQuote, requestId: string, network: "test" | "main", from: string): Promise<OwnSend> {
+  const keys = await unlock(userId, "Confirm this swap");
+  if (addressesOf(keys)[q.chain] !== from) throw new Error("This phone holds other words than this wallet's. Enter this wallet's 12 words to swap.");
+  const units = BigInt(q.inUnits);
+  const least = BigInt(q.minOutUnits);
+  const b = q.build;
+  if (least <= 0n) throw new Error("That price is not valid. Get a new one.");
+
+  if (q.chain === "stellar") {
+    const { xdr } = signStellar(
+      {
+        source: keys.stellar.address,
+        sequence: String(b["sequence"]),
+        fee: Number(big(b["baseFee"], 100n)),
+        op: { type: "swap", send: q.from as "XLM" | "USDC", units, least, path: (b["path"] as StellarHop[]) ?? [] },
+        network,
+        maxTime: Math.floor(Date.now() / 1000) + 300,
+      },
+      keys.stellar.secret,
+      keys.stellar.publicKey,
+    );
+    const { move } = await ownSwap({ accessToken, chain: "stellar", signed: xdr, requestId });
+    return followSend(accessToken, move);
+  }
+
+  if (q.chain === "solana") {
+    const { tx } = signPrepared(String(b["tx"]), keys.solana.address, keys.solana.secret);
+    const { move } = await ownSwap({ accessToken, chain: "solana", signed: tx, requestId, quoteId: String(b["quoteId"]) });
+    return followSend(accessToken, move);
+  }
+
+  // Base: only Uniswap's router, Circle's USDC and Base's WETH, whatever the server says.
+  const router = SWAP_ROUTER[network];
+  const usdc = USDC_TOKEN[network];
+  if (!same(b["router"], router) || !same(b["usdcToken"], usdc) || !same(b["weth"], WETH)) throw new Error("That swap is not one to sign here.");
+  const me = keys.base.address;
+  const nonce = big(b["nonce"]);
+  const fees = { maxFeePerGas: big(b["maxFeePerGas"]), maxPriorityFeePerGas: big(b["maxPriorityFeePerGas"]) };
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 1200);
+  const poolFee = Number(b["poolFee"]);
+  const signed: string[] = [];
+  if (q.from === "ETH") {
+    const data = multicallData(deadline, [exactInputSingleData({ tokenIn: WETH, tokenOut: usdc, poolFee, recipient: me, amountIn: units, least })]);
+    signed.push(signBaseCall({ network, to: router, value: units, data, nonce, gas: big(b["swapGas"], 300_000n), ...fees }, keys.base.privateKey).raw);
+  } else {
+    const approve = b["needsApproval"] === true;
+    if (approve) {
+      signed.push(signBaseCall({ network, to: usdc, value: 0n, data: approveData(router, units), nonce, gas: big(b["approveGas"], 70_000n), ...fees }, keys.base.privateKey).raw);
+    }
+    const data = multicallData(deadline, [
+      exactInputSingleData({ tokenIn: usdc, tokenOut: WETH, poolFee, recipient: ADDRESS_THIS, amountIn: units, least }),
+      unwrapWethData(least, me),
+    ]);
+    signed.push(signBaseCall({ network, to: router, value: 0n, data, nonce: approve ? nonce + 1n : nonce, gas: big(b["swapGas"], 300_000n), ...fees }, keys.base.privateKey).raw);
+  }
+  const { move } = await ownSwap({ accessToken, chain: "base", signed, requestId });
   return followSend(accessToken, move);
 }
 

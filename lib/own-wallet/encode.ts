@@ -44,6 +44,24 @@ export function base64(bytes: Uint8Array): string {
   return out;
 }
 
+export function fromBase64(text: string): Uint8Array {
+  const clean = text.replace(/=+$/, "");
+  if (!/^[A-Za-z0-9+/]*$/.test(clean)) throw new Error("Not base64.");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let bits = 0;
+  let value = 0;
+  let at = 0;
+  for (const ch of clean) {
+    value = ((value << 6) | B64.indexOf(ch)) & 0xffffff;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[at++] = (value >> bits) & 0xff;
+    }
+  }
+  return out.subarray(0, at);
+}
+
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 export function base58(bytes: Uint8Array): string {

@@ -1,26 +1,27 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
-import { ChainDot, OwnCoinDot, usePhoneWords } from "@/components/own-wallet-bits";
+import { ActionCircle, MoveRow, NetworkPill, OwnCoinDot, TokenRow, usePhoneWords } from "@/components/own-wallet-bits";
 import { RButton, RCard, RPill, RText, rider } from "@/components/rider/kit";
-import { nairaText, shortAddress } from "@/components/stellar-wallet-bits";
-import type { OwnChainRow, OwnSend } from "@/lib/api";
+import { nairaText } from "@/components/stellar-wallet-bits";
 import { useAuth } from "@/lib/auth";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
-import { CHAIN_NAME, coinText, DECIMALS, dollars } from "@/lib/own-wallet/amounts";
+import { dollars } from "@/lib/own-wallet/amounts";
+import { assetsOf, movesFor, totalNgn, type NetworkFilter } from "@/lib/own-wallet/assets";
 import { WalletLocked } from "@/lib/own-wallet/vault";
 import { enableStellarUsdc, signedIn, useOwnWallet } from "@/lib/own-wallet/wallet";
 
 const { colors } = rider;
 
 /**
- * The Crypto tab of the rider's Wallet (own keys, 19 Dec 2026). First time:
- * Create or Import. Then: one naira figure, Receive and Send, the coins on
- * Stellar, Solana and Base, the $3 first deposit, and the history. The words
- * stay on this phone; the rider's own coins pay network fees.
+ * The Crypto tab of the rider's Wallet (own keys, 19 Dec 2026), MetaMask style:
+ * one naira figure for all networks (or the one picked), Send / Receive / Swap,
+ * then Tokens (USDC is one row however many networks it sits on) and Activity.
+ * Tap a coin for its own page. First time: Create or Import. The words stay
+ * on this phone; the rider's own coins pay network fees.
  */
 export function CryptoWalletBody() {
   const router = useRouter();
@@ -31,6 +32,8 @@ export function CryptoWalletBody() {
   const rate = useUsdcRate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<NetworkFilter>("all");
+  const [view, setView] = useState<"tokens" | "activity">("tokens");
 
   // Back from creating, importing or sending: read both again.
   const refresh = query.refresh;
@@ -87,17 +90,28 @@ export function CryptoWalletBody() {
     }
   };
 
+  const assets = assetsOf(wallet.chains, filter);
+  const moves = movesFor(wallet.history, undefined, filter === "all" ? undefined : filter);
+  const open = (path: string) => router.push(path as Href);
+
   return (
     <View style={styles.body}>
       <RCard style={styles.balance} tone="ink">
         <View style={styles.balanceHead}>
-          <RText color={colors.onInkMuted} variant="small">Balance</RText>
+          <NetworkPill onChange={setFilter} onInk value={filter} />
+          <View style={styles.flex} />
           {me.network === "test" ? <RPill label="Testnet" tone="soft" /> : null}
+          {phone?.words ? (
+            <Pressable accessibilityLabel="Wallet settings" accessibilityRole="button" hitSlop={10} onPress={() => open("/crypto-wallet/settings")}>
+              <Ionicons color={colors.cream} name="settings-outline" size={22} />
+            </Pressable>
+          ) : null}
         </View>
-        <RText adjustsFontSizeToFit numberOfLines={1} style={styles.worth}>{nairaText(wallet.totalNgn)}</RText>
+        <RText adjustsFontSizeToFit numberOfLines={1} style={styles.worth}>{nairaText(totalNgn(assets))}</RText>
         <View style={styles.actions}>
-          <RButton onPress={() => router.push("/crypto-wallet/receive" as Href)} size="md" style={styles.flex} title="Receive" />
-          <RButton disabled={!canSend} onPress={() => router.push("/crypto-wallet/send" as Href)} size="md" style={styles.flex} title="Send" variant="onInk" />
+          <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onInk onPress={() => open(`/crypto-wallet/send${filter === "all" ? "" : `?chain=${filter}`}`)} />
+          <ActionCircle icon="arrow-down" label="Receive" onInk onPress={() => open(`/crypto-wallet/receive${filter === "all" ? "" : `?chain=${filter}`}`)} />
+          <ActionCircle disabled={!canSend} icon="swap-horizontal" label="Swap" onInk onPress={() => open(`/crypto-wallet/swap${filter === "all" ? "" : `?chain=${filter}`}`)} />
         </View>
       </RCard>
 
@@ -114,12 +128,12 @@ export function CryptoWalletBody() {
       ) : null}
 
       {phone && !phone.words ? (
-        <Row icon="key-outline" onPress={() => router.push("/crypto-wallet/import" as Href)} strong sub="To send from this phone" title="Enter your 12 words" />
+        <Row icon="key-outline" onPress={() => open("/crypto-wallet/import")} strong sub="To send from this phone" title="Enter your 12 words" />
       ) : phone && !phone.backedUp ? (
-        <Row icon="create-outline" onPress={() => router.push("/crypto-wallet/create?check=1" as Href)} strong sub="Sending opens after this" title="Write down your 12 words" />
+        <Row icon="create-outline" onPress={() => open("/crypto-wallet/create?check=1")} strong sub="Sending opens after this" title="Write down your 12 words" />
       ) : null}
 
-      {needsUsdc ? (
+      {needsUsdc && (filter === "all" || filter === "stellar") ? (
         <RCard style={styles.notice}>
           <OwnCoinDot chain="stellar" coin="USDC" />
           <View style={styles.flex}>
@@ -131,9 +145,29 @@ export function CryptoWalletBody() {
       ) : null}
       {error ? <RText color={colors.danger} variant="small">{error}</RText> : null}
 
-      {wallet.chains.map((c) => <ChainCard chain={c} key={c.chain} />)}
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {(["tokens", "activity"] as const).map((t) => (
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: view === t }} key={t} onPress={() => setView(t)} style={[styles.tab, view === t ? styles.tabOn : null]}>
+            <RText color={view === t ? colors.ink : colors.muted} variant="bodyBold">{t === "tokens" ? "Tokens" : "Activity"}</RText>
+          </Pressable>
+        ))}
+      </View>
 
-      {rate ? (
+      {view === "tokens" ? (
+        <RCard style={styles.list}>
+          {assets.map((a, i) => (
+            <TokenRow asset={a} filter={filter} key={a.coin} last={i === assets.length - 1} onPress={() => open(`/crypto-wallet/asset?coin=${a.coin}${filter === "all" ? "" : `&chain=${filter}`}`)} />
+          ))}
+          {wallet.chains.some((c) => !c.read) ? <RText color={colors.muted} style={styles.unread} variant="small">Some networks did not answer. Pull to refresh.</RText> : null}
+        </RCard>
+      ) : (
+        <RCard style={styles.list}>
+          {moves.length === 0 ? <RText color={colors.muted} style={styles.unread} variant="small">Nothing yet.</RText> : null}
+          {moves.map((m, i) => <MoveRow key={m.id} last={i === moves.length - 1} move={m} />)}
+        </RCard>
+      )}
+
+      {rate && view === "tokens" ? (
         <RCard style={styles.rateCard}>
           <View style={styles.flex}>
             <RText variant="bodyBold">Rides in USDC</RText>
@@ -142,45 +176,15 @@ export function CryptoWalletBody() {
           <RText style={styles.mono} variant="bodyBold">{`₦${rate.ngnPerUsd.toLocaleString("en-NG", { maximumFractionDigits: 2 })} / $1`}</RText>
         </RCard>
       ) : null}
-
-      {phone?.words ? <Row icon="settings-outline" onPress={() => router.push("/crypto-wallet/settings" as Href)} title="Wallet settings" /> : null}
-
-      <RCard>
-        <RText variant="label">RECENT</RText>
-        {wallet.history.length === 0 ? <RText color={colors.muted} variant="small">Nothing yet.</RText> : null}
-        {wallet.history.map((m, i, all) => <HistoryRow key={m.id} last={i === all.length - 1} move={m} />)}
-      </RCard>
     </View>
-  );
-}
-
-function ChainCard({ chain }: { chain: OwnChainRow }) {
-  return (
-    <RCard>
-      <View style={styles.chainHead}>
-        <ChainDot chain={chain.chain} />
-        <RText style={styles.flex} variant="bodyBold">{CHAIN_NAME[chain.chain]}</RText>
-        <RText color={colors.muted} variant="small">{chain.read ? shortAddress(chain.address, 4) : "Not read just now"}</RText>
-      </View>
-      {chain.coins.map((c, i) => (
-        <View key={c.coin} style={[styles.coinRow, i === 0 ? styles.dividerTop : null]}>
-          <OwnCoinDot chain={chain.chain} coin={c.coin} />
-          <RText style={styles.flex} variant="bodyBold">{c.coin}</RText>
-          <View style={styles.right}>
-            <RText style={styles.mono} variant="bodyBold">{coinText(c.units, c.decimals)}</RText>
-            <RText color={colors.muted} variant="small">{nairaText(c.ngn)}</RText>
-          </View>
-        </View>
-      ))}
-    </RCard>
   );
 }
 
 function Row({ icon, title, sub, strong, onPress }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub?: string; strong?: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityLabel={title} accessibilityRole="button" onPress={onPress} style={({ pressed }) => (pressed ? styles.pressed : null)}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [pressed ? styles.pressed : null]}>
       <RCard style={[styles.rowCard, strong ? styles.strong : null]}>
-        <Ionicons color={strong ? colors.orangeText : colors.ink} name={icon} size={20} />
+        <Ionicons color={colors.ink} name={icon} size={22} />
         <View style={styles.flex}>
           <RText variant="bodyBold">{title}</RText>
           {sub ? <RText color={colors.muted} variant="small">{sub}</RText> : null}
@@ -191,52 +195,25 @@ function Row({ icon, title, sub, strong, onPress }: { icon: keyof typeof Ionicon
   );
 }
 
-function HistoryRow({ move, last }: { move: OwnSend; last: boolean }) {
-  const when = new Date(move.at).toLocaleDateString("en-NG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  const usdcOn = move.kind === "enable-usdc";
-  const status = move.status === "SUBMITTED" ? "On its way" : move.status === "FAILED" ? "Did not go through" : null;
-  const decimals = DECIMALS[move.chain]?.[move.coin] ?? 6;
-  return (
-    <Pressable
-      accessibilityRole={move.link ? "link" : undefined}
-      disabled={!move.link}
-      onPress={() => move.link && void Linking.openURL(move.link)}
-      style={[styles.moveRow, last ? null : styles.divider]}>
-      <View style={styles.moveIcon}>
-        <Ionicons color={colors.ink} name={usdcOn ? "toggle-outline" : "arrow-up"} size={16} />
-      </View>
-      <View style={styles.flex}>
-        <RText numberOfLines={1} variant="bodyBold">{usdcOn ? "USDC switched on" : `Sent to ${shortAddress(move.to)}`}</RText>
-        <RText color={move.status === "FAILED" ? colors.danger : colors.muted} numberOfLines={1} variant="small">
-          {status ?? `${when} · ${CHAIN_NAME[move.chain]}`}
-        </RText>
-      </View>
-      {usdcOn ? null : <RText style={styles.mono} variant="smallBold">{`−${coinText(move.units, decimals)} ${move.coin}`}</RText>}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   body: { gap: 14 },
   loading: { marginTop: 32 },
   flex: { flex: 1, minWidth: 0 },
   hero: { padding: 20, borderRadius: 24, gap: 10 },
   coinsRow: { flexDirection: "row", gap: 6 },
-  balance: { padding: 20, borderRadius: 24, gap: 6 },
-  balanceHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  worth: { fontFamily: rider.fonts.display, fontSize: 44, lineHeight: 47, letterSpacing: -1.5, color: colors.orange, fontVariant: ["tabular-nums"] },
-  actions: { flexDirection: "row", gap: 10, marginTop: 10 },
+  balance: { padding: 18, borderRadius: 24, gap: 10 },
+  balanceHead: { flexDirection: "row", alignItems: "center", gap: 10 },
+  worth: { fontFamily: rider.fonts.display, fontSize: 44, lineHeight: 48, letterSpacing: -1.5, color: colors.orange, fontVariant: ["tabular-nums"], textAlign: "center", marginTop: 6 },
+  actions: { flexDirection: "row", justifyContent: "space-evenly", marginTop: 4 },
   notice: { flexDirection: "row", alignItems: "center", gap: 12 },
-  chainHead: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 6 },
-  coinRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
-  dividerTop: { borderTopWidth: 1, borderTopColor: colors.line },
-  divider: { borderBottomWidth: 1, borderBottomColor: colors.line },
-  right: { alignItems: "flex-end", flexShrink: 0 },
+  tabs: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.line },
+  tab: { flex: 1, alignItems: "center", paddingVertical: 10, borderBottomWidth: 3, borderBottomColor: "transparent", marginBottom: -1 },
+  tabOn: { borderBottomColor: colors.orange },
+  list: { paddingVertical: 4 },
+  unread: { paddingVertical: 12 },
   mono: { fontVariant: ["tabular-nums"] },
   rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
   rateCard: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { borderColor: colors.orange, backgroundColor: colors.orangeSoft },
   pressed: { opacity: 0.72 },
-  moveRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
-  moveIcon: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.tint },
 });

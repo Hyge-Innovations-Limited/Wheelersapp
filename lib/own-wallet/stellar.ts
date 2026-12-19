@@ -10,6 +10,7 @@ import { base64, concat, stellarKey, utf8 } from "./encode";
  *   payment        XLM or USDC to an account that exists
  *   createAccount  XLM to an address that has no account yet (at least 1 XLM)
  *   changeTrust    switch USDC on (Circle's USDC only)
+ *   pathPaymentStrictSend  a swap: XLM ⇄ USDC on Stellar's own exchange, back to oneself
  */
 
 export const PASSPHRASE = { test: "Test SDF Network ; September 2015", main: "Public Global Stellar Network ; September 2015" } as const;
@@ -66,10 +67,24 @@ const key32 = (address: string): Uint8Array => {
 const account = (x: Xdr, address: string) => x.u32(0).fixed(key32(address));
 const usdcAsset = (x: Xdr, network: "test" | "main") => x.u32(1).fixed(utf8("USDC")).u32(0).fixed(key32(USDC_ISSUER[network]));
 
+/** A step a swap may pass through on the exchange (Horizon's path): XLM, or a coin by code and issuer. */
+export type StellarHop = { native: true } | { code: string; issuer: string };
+
 export type StellarOp =
   | { type: "payment"; to: string; coin: "XLM" | "USDC"; units: bigint }
   | { type: "createAccount"; to: string; units: bigint }
-  | { type: "enableUsdc" };
+  | { type: "enableUsdc" }
+  | { type: "swap"; send: "XLM" | "USDC"; units: bigint; least: bigint; path: StellarHop[] };
+
+/** Any coin by code (1–4 letters, or 5–12) and issuer; XLM is type 0. */
+function hop(x: Xdr, h: StellarHop) {
+  if ("native" in h) return x.u32(0);
+  if (!/^[A-Za-z0-9]{1,12}$/.test(h.code)) throw new Error("That swap route is not valid.");
+  const code = utf8(h.code);
+  const padded = new Uint8Array(code.length <= 4 ? 4 : 12);
+  padded.set(code);
+  return x.u32(code.length <= 4 ? 1 : 2).fixed(padded).u32(0).fixed(key32(h.issuer));
+}
 
 export interface StellarTx {
   source: string;
@@ -111,6 +126,19 @@ function txBody(t: StellarTx): Uint8Array {
     if (op.coin === "XLM") x.u32(0);
     else usdcAsset(x, t.network);
     x.i64(op.units);
+  } else if (op.type === "swap") {
+    // Path payment strict send (13): this much in, at least `least` out, back to this same account.
+    if (op.path.length > 5 || op.units <= 0n || op.least <= 0n) throw new Error("That swap is not valid.");
+    x.u32(13);
+    if (op.send === "XLM") x.u32(0);
+    else usdcAsset(x, t.network);
+    x.i64(op.units);
+    account(x, t.source);
+    if (op.send === "XLM") usdcAsset(x, t.network);
+    else x.u32(0);
+    x.i64(op.least);
+    x.u32(op.path.length);
+    op.path.forEach((h) => hop(x, h));
   } else {
     x.u32(6);
     usdcAsset(x, t.network);

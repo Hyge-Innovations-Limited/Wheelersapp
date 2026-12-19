@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from "react-native";
 
-import { ChainDot } from "@/components/own-wallet-bits";
+import { OwnCoinDot, PickSheet } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RInput, RLink, RScreen, RText, rider } from "@/components/rider/kit";
 import { shortAddress } from "@/components/stellar-wallet-bits";
 import type { OwnChain, OwnCoin, OwnSend } from "@/lib/api";
@@ -14,10 +14,12 @@ import { toUserMessage } from "@/lib/error-messages";
 import { CHAIN_NAME, coinText, DECIMALS, fromUnits, maxSendable, NATIVE, toUnits } from "@/lib/own-wallet/amounts";
 import { baseAddress, solanaAddress, stellarKey } from "@/lib/own-wallet/encode";
 import { WalletLocked } from "@/lib/own-wallet/vault";
+import { holdingLabel } from "@/lib/own-wallet/assets";
 import { planSend, signAndSendPlan, signedIn, useOwnWallet, type SendPlan } from "@/lib/own-wallet/wallet";
 
 const { colors } = rider;
 
+const CHAINS: OwnChain[] = ["base", "solana", "stellar"];
 const PLACEHOLDER: Record<OwnChain, string> = { stellar: "A Stellar address, G…", solana: "A Solana address", base: "A Base address, 0x…" };
 const validAddress = (chain: OwnChain, text: string): string | null =>
   chain === "stellar" ? (stellarKey(text.trim()) ? text.trim() : null) : chain === "solana" ? solanaAddress(text) : baseAddress(text);
@@ -30,12 +32,16 @@ const validAddress = (chain: OwnChain, text: string): string | null =>
  */
 export default function CryptoSendScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ chain?: string; coin?: string }>();
   const { getAccessToken } = useAuth();
   const query = useOwnWallet();
   const me = query.data;
   const wallet = me?.enabled ? me.wallet : null;
-  const [chain, setChain] = useState<OwnChain>("stellar");
-  const [coin, setCoin] = useState<OwnCoin>("USDC");
+  // Opened from a coin's page: that coin on that network; else USDC on Base.
+  const startChain = CHAINS.includes(params.chain as OwnChain) ? (params.chain as OwnChain) : "base";
+  const [chain, setChain] = useState<OwnChain>(startChain);
+  const [coin, setCoin] = useState<OwnCoin>(params.coin === NATIVE[startChain] ? NATIVE[startChain] : "USDC");
+  const [picking, setPicking] = useState(false);
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
@@ -56,10 +62,10 @@ export default function CryptoSendScreen() {
   const memoOk = !memo.trim() || /^\d{1,19}$/.test(memo.trim()) || new TextEncoder().encode(memo.trim()).length <= 28;
   const ready = Boolean(address) && units !== null && units > 0n && memoOk && address !== row?.address;
 
-  const pick = (c: OwnChain) => {
+  const pick = (c: OwnChain, k: OwnCoin) => {
+    if (c !== chain) setTo("");
     setChain(c);
-    setCoin("USDC");
-    setTo("");
+    setCoin(k);
     setAmount("");
     setMemo("");
     setError(null);
@@ -162,21 +168,33 @@ export default function CryptoSendScreen() {
       {header("Send")}
       {!wallet || !row ? <RText color={colors.muted}>Your wallet is not ready yet.</RText> : (
         <>
-          <View accessibilityRole="tablist" style={styles.tabs}>
-            {wallet.chains.map((c) => (
-              <Pressable accessibilityRole="tab" accessibilityState={{ selected: c.chain === chain }} key={c.chain} onPress={() => pick(c.chain)} style={[styles.tab, c.chain === chain ? styles.tabOn : null]}>
-                <ChainDot chain={c.chain} size={18} />
-                <RText color={c.chain === chain ? colors.ink : colors.muted} variant="smallBold">{CHAIN_NAME[c.chain]}</RText>
-              </Pressable>
-            ))}
-          </View>
-          <View accessibilityRole="tablist" style={styles.tabs}>
-            {(["USDC", native] as OwnCoin[]).map((c) => (
-              <Pressable accessibilityRole="tab" accessibilityState={{ selected: c === coin }} key={c} onPress={() => { setCoin(c); setAmount(""); }} style={[styles.tab, c === coin ? styles.tabOn : null]}>
-                <RText color={c === coin ? colors.ink : colors.muted} variant="smallBold">{`${c} · ${coinText(balanceOf(c), DECIMALS[chain][c] ?? 6)}`}</RText>
-              </Pressable>
-            ))}
-          </View>
+          <Pressable accessibilityLabel={`Sending ${holdingLabel(coin, chain)}. Change`} accessibilityRole="button" onPress={() => setPicking(true)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
+            <RCard style={styles.assetCard}>
+              <OwnCoinDot chain={coin === "USDC" ? chain : undefined} coin={coin} size={38} />
+              <View style={styles.flex}>
+                <RText variant="bodyBold">{holdingLabel(coin, chain)}</RText>
+                <RText color={colors.muted} variant="small">{`${coinText(balanceOf(coin), decimals)} ${coin} · ${CHAIN_NAME[chain]} network`}</RText>
+              </View>
+              <Ionicons color={colors.muted} name="chevron-down" size={18} />
+            </RCard>
+          </Pressable>
+          <PickSheet
+            items={wallet.chains.flatMap((r) =>
+              (["USDC", r.native] as OwnCoin[]).map((k) => ({
+                key: `${r.chain}-${k}`,
+                value: { chain: r.chain, coin: k },
+                coin: k,
+                chain: k === "USDC" ? r.chain : undefined,
+                label: holdingLabel(k, r.chain),
+                sub: `${CHAIN_NAME[r.chain]} network`,
+                right: coinText(BigInt(r.coins.find((x) => x.coin === k)?.units ?? "0"), DECIMALS[r.chain][k] ?? 6),
+              })),
+            )}
+            onClose={() => setPicking(false)}
+            onPick={(v) => pick(v.chain, v.coin)}
+            open={picking}
+            title="Send"
+          />
           <RInput autoCapitalize="none" autoCorrect={false} label="To" onChangeText={setTo} placeholder={PLACEHOLDER[chain]} value={to} />
           <RLink color={colors.orangeText} onPress={() => void Clipboard.getStringAsync().then((t) => setTo(t.trim()))} title="Paste" />
           {to.trim() && !address ? <RText color={colors.danger} variant="small">{`That is not a ${CHAIN_NAME[chain]} address.`}</RText> : null}
@@ -226,9 +244,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1, minWidth: 0 },
   center: { textAlign: "center" },
-  tabs: { flexDirection: "row", backgroundColor: colors.line, borderRadius: 12, padding: 3 },
-  tab: { flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 8, borderRadius: 10 },
-  tabOn: { backgroundColor: colors.card },
+  assetCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  pressed: { opacity: 0.72 },
   line: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 9, gap: 12 },
   divider: { borderBottomWidth: 1, borderBottomColor: colors.line },
   mono: { fontVariant: ["tabular-nums"] },

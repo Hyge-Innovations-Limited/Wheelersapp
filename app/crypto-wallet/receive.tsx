@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Share, StyleSheet, View } from "react-native";
 import QRCodeStyled from "react-native-qrcode-styled";
@@ -27,7 +28,8 @@ function notes(chain: OwnChain, started: boolean, min: number, usdcOn: boolean |
 export default function CryptoReceiveScreen() {
   const me = useOwnWallet().data;
   const wallet = me?.enabled ? me.wallet : null;
-  const [chain, setChain] = useState<OwnChain>("stellar");
+  const asked = useLocalSearchParams<{ chain?: string }>().chain;
+  const [chain, setChain] = useState<OwnChain>(asked === "stellar" || asked === "solana" || asked === "base" ? asked : "base");
   const { copied, copy } = useCopy();
   const row = wallet?.chains.find((c) => c.chain === chain);
   const address = row?.address ?? "";
