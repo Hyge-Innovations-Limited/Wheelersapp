@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useState } from "react";
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Linking, Modal, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RText, rider } from "@/components/rider/kit";
@@ -14,29 +14,36 @@ import { signedIn } from "@/lib/own-wallet/wallet";
 
 /** The own-key wallet's coin and chain marks, and what this phone holds. */
 
-const LOOK: Record<OwnCoin, { mark: string; bg: string }> = {
-  USDC: { mark: "$", bg: "#2775CA" },
-  XLM: { mark: "✦", bg: "#111111" },
-  SOL: { mark: "◎", bg: "#7B3FE4" },
-  ETH: { mark: "Ξ", bg: "#627EEA" },
+/** Each coin's and network's own logo (Trust Wallet's assets, 19 Dec 2026), set on white so dark marks show on the dark card. */
+const COIN_LOGO: Record<OwnCoin, ImageSourcePropType> = {
+  USDC: require("../assets/coins/usdc.png"),
+  XLM: require("../assets/coins/xlm.png"),
+  SOL: require("../assets/coins/sol.png"),
+  ETH: require("../assets/coins/eth.png"),
 };
-const CHAIN_LOOK: Record<OwnChain, { mark: string; bg: string }> = {
-  stellar: { mark: "✦", bg: "#111111" },
-  solana: { mark: "◎", bg: "#7B3FE4" },
-  base: { mark: "B", bg: "#0052FF" },
+const CHAIN_LOGO: Record<OwnChain, ImageSourcePropType> = {
+  stellar: require("../assets/coins/xlm.png"),
+  solana: require("../assets/coins/sol.png"),
+  base: require("../assets/coins/base.png"),
 };
 
+function Logo({ source, size }: { source: ImageSourcePropType; size: number }) {
+  return (
+    <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2 }]}>
+      <Image accessibilityIgnoresInvertColors source={source} style={{ width: size, height: size }} />
+    </View>
+  );
+}
+
 export function OwnCoinDot({ coin, chain, size = 30 }: { coin: OwnCoin; chain?: OwnChain; size?: number }) {
-  const look = LOOK[coin];
-  const badge = chain && coin === "USDC" ? CHAIN_LOOK[chain] : null;
+  const badge = chain && coin === "USDC" ? CHAIN_LOGO[chain] : null;
+  const b = Math.round(size * 0.46);
   return (
     <View style={{ width: size, height: size }}>
-      <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: look.bg }]}>
-        <Text maxFontSizeMultiplier={1} style={[styles.mark, { fontSize: Math.round(size * 0.42) }]}>{look.mark}</Text>
-      </View>
+      <Logo size={size} source={COIN_LOGO[coin]} />
       {badge ? (
-        <View style={[styles.badge, { backgroundColor: badge.bg, width: size * 0.46, height: size * 0.46, borderRadius: size * 0.23 }]}>
-          <Text maxFontSizeMultiplier={1} style={[styles.mark, { fontSize: Math.round(size * 0.24) }]}>{badge.mark}</Text>
+        <View style={[styles.badge, { width: b + 4, height: b + 4, borderRadius: (b + 4) / 2 }]}>
+          <Logo size={b} source={badge} />
         </View>
       ) : null}
     </View>
@@ -44,12 +51,7 @@ export function OwnCoinDot({ coin, chain, size = 30 }: { coin: OwnCoin; chain?: 
 }
 
 export function ChainDot({ chain, size = 22 }: { chain: OwnChain; size?: number }) {
-  const look = CHAIN_LOOK[chain];
-  return (
-    <View style={[styles.dot, { width: size, height: size, borderRadius: size / 2, backgroundColor: look.bg }]}>
-      <Text maxFontSizeMultiplier={1} style={[styles.mark, { fontSize: Math.round(size * 0.5) }]}>{look.mark}</Text>
-    </View>
-  );
+  return <Logo size={size} source={CHAIN_LOGO[chain]} />;
 }
 
 /** Whether this phone holds the wallet's words, and whether they were written down (checked by typing 3 back). */
@@ -290,7 +292,6 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   word: { flexDirection: "row", alignItems: "center", gap: 8, width: "48%", paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: rider.colors.tint },
   num: { width: 20, fontVariant: ["tabular-nums"] },
-  dot: { alignItems: "center", justifyContent: "center", flexShrink: 0 },
-  mark: { color: "#FFFFFF", fontFamily: rider.fonts.bold },
-  badge: { position: "absolute", right: -3, bottom: -3, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: rider.colors.card },
+  dot: { alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", backgroundColor: "#FFFFFF" },
+  badge: { position: "absolute", right: -4, bottom: -4, alignItems: "center", justifyContent: "center", backgroundColor: rider.colors.card },
 });

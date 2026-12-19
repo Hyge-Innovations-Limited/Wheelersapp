@@ -52,7 +52,7 @@ export default function CryptoAssetScreen() {
 
           <View style={styles.actions}>
             <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onPress={() => go(`/crypto-wallet/send?coin=${coin}&chain=${main}`)} />
-            <ActionCircle icon="arrow-down" label="Receive" onPress={() => go(`/crypto-wallet/receive?chain=${main}`)} />
+            <ActionCircle icon="arrow-down" label="Receive" onPress={() => go(coin === "USDC" && !only ? "/crypto-wallet/receive" : `/crypto-wallet/receive?chain=${main}`)} />
             <ActionCircle disabled={!canSend} icon="swap-horizontal" label="Swap" onPress={() => go(`/crypto-wallet/swap?from=${coin}&chain=${main}`)} />
           </View>
 

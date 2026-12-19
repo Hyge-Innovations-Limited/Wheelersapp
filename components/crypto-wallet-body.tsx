@@ -115,6 +115,16 @@ export function CryptoWalletBody() {
         </View>
       </RCard>
 
+      {rate ? (
+        <RCard style={styles.rateCard}>
+          <View style={styles.flex}>
+            <RText variant="bodyBold">Rides in USDC</RText>
+            <RText color={colors.muted} variant="small">{`${rate.feePercent}% fee · next rate ${rateTime(rate.nextAt)}`}</RText>
+          </View>
+          <RText style={styles.mono} variant="bodyBold">{`₦${rate.ngnPerUsd.toLocaleString("en-NG", { maximumFractionDigits: 2 })} / $1`}</RText>
+        </RCard>
+      ) : null}
+
       {!wallet.started ? (
         <RCard style={styles.notice}>
           <Ionicons color={colors.orangeText} name="arrow-down-circle-outline" size={22} />
@@ -167,15 +177,6 @@ export function CryptoWalletBody() {
         </RCard>
       )}
 
-      {rate && view === "tokens" ? (
-        <RCard style={styles.rateCard}>
-          <View style={styles.flex}>
-            <RText variant="bodyBold">Rides in USDC</RText>
-            <RText color={colors.muted} variant="small">{`${rate.feePercent}% fee · next rate ${rateTime(rate.nextAt)}`}</RText>
-          </View>
-          <RText style={styles.mono} variant="bodyBold">{`₦${rate.ngnPerUsd.toLocaleString("en-NG", { maximumFractionDigits: 2 })} / $1`}</RText>
-        </RCard>
-      ) : null}
     </View>
   );
 }

@@ -1,17 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, Share, StyleSheet, View } from "react-native";
 import QRCodeStyled from "react-native-qrcode-styled";
 
-import { ChainDot } from "@/components/own-wallet-bits";
+import { ChainDot, OwnCoinDot } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RScreen, RText, rider } from "@/components/rider/kit";
 import { useCopy } from "@/components/stellar-bits";
-import type { OwnChain } from "@/lib/api";
+import type { OwnChain, OwnCoin } from "@/lib/api";
 import { CHAIN_NAME, dollars } from "@/lib/own-wallet/amounts";
 import { useOwnWallet } from "@/lib/own-wallet/wallet";
 
 const { colors } = rider;
+const CHAINS: OwnChain[] = ["base", "solana", "stellar"];
+/** The coins each network takes. */
+const TAKES: Record<OwnChain, OwnCoin[]> = { base: ["USDC", "ETH"], solana: ["USDC", "SOL"], stellar: ["USDC", "XLM"] };
+const isChain = (v?: string): v is OwnChain => v === "base" || v === "solana" || v === "stellar";
 
 /** What to send on each chain, before the first deposit ($3) and after. */
 function notes(chain: OwnChain, started: boolean, min: number, usdcOn: boolean | null): string[] {
@@ -24,39 +28,80 @@ function notes(chain: OwnChain, started: boolean, min: number, usdcOn: boolean |
   return [only];
 }
 
-/** The address and QR code of each chain's wallet. */
+/**
+ * Receive, one network at a time (Timi, 19 Dec 2026): pick the network first
+ * (its own logo and the coins it takes), then only that address and QR.
+ * Opened for one network (a coin that lives on one, or a network picked on
+ * the wallet): straight to it.
+ */
 export default function CryptoReceiveScreen() {
+  const router = useRouter();
   const me = useOwnWallet().data;
   const wallet = me?.enabled ? me.wallet : null;
   const asked = useLocalSearchParams<{ chain?: string }>().chain;
-  const [chain, setChain] = useState<OwnChain>(asked === "stellar" || asked === "solana" || asked === "base" ? asked : "base");
+  const fixed = isChain(asked) ? asked : null;
+  const [picked, setPicked] = useState<OwnChain | null>(null);
+  const chain = fixed ?? picked;
   const { copied, copy } = useCopy();
-  const row = wallet?.chains.find((c) => c.chain === chain);
+  const row = chain ? wallet?.chains.find((c) => c.chain === chain) : undefined;
   const address = row?.address ?? "";
+
+  // Back from an address picked here goes to the networks; otherwise out.
+  const back = () => (picked && !fixed ? setPicked(null) : router.back());
 
   return (
     <RScreen contentStyle={styles.container} scroll>
       <View style={styles.header}>
-        <RBack />
-        <RText accessibilityRole="header" style={styles.flex} variant="title">Receive</RText>
+        <RBack onPress={back} />
+        <RText accessibilityRole="header" numberOfLines={1} style={styles.flex} variant="title">{chain ? `Receive on ${CHAIN_NAME[chain]}` : "Receive"}</RText>
       </View>
 
-      {wallet && row && me?.enabled ? (
+      {!wallet || !me?.enabled ? (
+        <RText color={colors.muted}>Your wallet is not ready yet.</RText>
+      ) : !chain ? (
         <>
-          <View accessibilityRole="tablist" style={styles.tabs}>
-            {wallet.chains.map((c) => (
-              <Pressable accessibilityRole="tab" accessibilityState={{ selected: c.chain === chain }} key={c.chain} onPress={() => setChain(c.chain)} style={[styles.tab, c.chain === chain ? styles.tabOn : null]}>
-                <ChainDot chain={c.chain} size={18} />
-                <RText color={c.chain === chain ? colors.ink : colors.muted} variant="smallBold">{CHAIN_NAME[c.chain]}</RText>
+          <RText color={colors.muted} variant="bodyBold">Choose a network</RText>
+          <RCard style={styles.list}>
+            {CHAINS.filter((c) => wallet.chains.some((x) => x.chain === c)).map((c, i, all) => (
+              <Pressable
+                accessibilityLabel={`${CHAIN_NAME[c]}: ${TAKES[c].join(", ")}`}
+                accessibilityRole="button"
+                key={c}
+                onPress={() => setPicked(c)}
+                style={({ pressed }) => [styles.netRow, i < all.length - 1 ? styles.netLine : null, pressed ? styles.pressed : null]}
+              >
+                <ChainDot chain={c} size={40} />
+                <View style={styles.flex}>
+                  <RText variant="bodyBold">{CHAIN_NAME[c]}</RText>
+                  <View style={styles.coins}>
+                    {TAKES[c].map((k) => <OwnCoinDot coin={k} key={k} size={16} />)}
+                    <RText color={colors.muted} variant="small">{TAKES[c].join(" · ")}</RText>
+                  </View>
+                </View>
+                <Ionicons color={colors.muted} name="chevron-forward" size={18} />
               </Pressable>
             ))}
-          </View>
+          </RCard>
+        </>
+      ) : row ? (
+        <>
           <RCard style={styles.card}>
             <View style={styles.qrBox}>
-              <QRCodeStyled color={colors.ink} data={address} padding={10} pieceSize={6} />
+              <QRCodeStyled color={colors.ink} data={address} padding={12} pieceSize={7} />
             </View>
-            <RText color={colors.muted} variant="smallBold">{`Your ${CHAIN_NAME[chain]} address`}</RText>
-            <RText selectable style={styles.address} variant="bodyBold">{address}</RText>
+            <View style={styles.takes}>
+              {TAKES[chain].map((k) => <OwnCoinDot coin={k} key={k} size={22} />)}
+              <RText color={colors.muted} variant="smallBold">{TAKES[chain].join(" · ")}</RText>
+            </View>
+            <Pressable
+              accessibilityHint="Copies the address"
+              accessibilityRole="button"
+              onPress={() => void copy(address, chain)}
+              style={({ pressed }) => [styles.addressBox, pressed ? styles.pressed : null]}
+            >
+              <RText selectable style={styles.address} variant="bodyBold">{address}</RText>
+              <Ionicons color={colors.muted} name={copied === chain ? "checkmark" : "copy-outline"} size={18} />
+            </Pressable>
             <View style={styles.actions}>
               <RButton
                 accessibilityLabel={copied === chain ? "Address copied" : "Copy address"}
@@ -87,12 +132,16 @@ const styles = StyleSheet.create({
   container: { gap: 14, paddingTop: 12, paddingBottom: 32 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1, minWidth: 0 },
-  tabs: { flexDirection: "row", backgroundColor: colors.line, borderRadius: 12, padding: 3 },
-  tab: { flex: 1, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingVertical: 8, borderRadius: 10 },
-  tabOn: { backgroundColor: colors.card },
-  card: { alignItems: "center", gap: 10, paddingVertical: 20 },
-  qrBox: { backgroundColor: colors.card, borderRadius: 16, padding: 4 },
-  address: { textAlign: "center", letterSpacing: 0.4, fontVariant: ["tabular-nums"] },
-  actions: { flexDirection: "row", gap: 10, alignSelf: "stretch", marginTop: 4 },
+  list: { paddingVertical: 4 },
+  netRow: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 68, paddingVertical: 12 },
+  netLine: { borderBottomWidth: 1, borderBottomColor: colors.line },
+  coins: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
+  pressed: { opacity: 0.72 },
+  card: { alignItems: "center", gap: 14, paddingVertical: 22 },
+  qrBox: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 6, borderWidth: 1, borderColor: colors.line },
+  takes: { flexDirection: "row", alignItems: "center", gap: 6 },
+  addressBox: { flexDirection: "row", alignItems: "center", gap: 10, alignSelf: "stretch", backgroundColor: colors.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  address: { flex: 1, minWidth: 0, letterSpacing: 0.3, fontVariant: ["tabular-nums"] },
+  actions: { flexDirection: "row", gap: 10, alignSelf: "stretch" },
   warn: { flexDirection: "row", gap: 10, alignItems: "flex-start", backgroundColor: colors.orangeSoft, borderRadius: 16, padding: 14 },
 });
