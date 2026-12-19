@@ -2987,7 +2987,7 @@ export async function ownSwapQuote(input: { accessToken: string; chain: OwnChain
   return getJson(`/wallet/own/swap-quote?chain=${chain}&from=${from}&units=${encodeURIComponent(units)}`, { accessToken, fallbackError: "Could not get a price. Try again." });
 }
 
-export async function ownSwap(input: { accessToken: string; chain: OwnChain; signed: string | string[]; requestId: string; quoteId?: string }): Promise<{ move: OwnSend }> {
+export async function ownSwap(input: { accessToken: string; chain: OwnChain; signed: string | string[]; requestId: string }): Promise<{ move: OwnSend }> {
   const { accessToken, ...body } = input;
   return postJson("/wallet/own/swap", body, { accessToken, fallbackError: "Not swapped. Your coins have not moved." });
 }

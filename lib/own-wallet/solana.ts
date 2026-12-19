@@ -32,14 +32,19 @@ function onCurve(bytes: Uint8Array): boolean {
   }
 }
 
-/** Someone's USDC account on Solana (their "associated token account"): always the same address for the same person. */
-export function usdcAccountOf(owner: string, network: "test" | "main"): string {
-  const seeds = concat(key(owner), key(TOKEN), key(USDC_MINT[network]));
+/** Someone's account for a token on Solana (their "associated token account"): always the same address for the same person and token. */
+export function tokenAccountOf(owner: string, mint: string): string {
+  const seeds = concat(key(owner), key(TOKEN), key(mint));
   for (let bump = 255; bump >= 0; bump--) {
     const h = sha256(concat(seeds, Uint8Array.of(bump), key(ATA), utf8("ProgramDerivedAddress")));
     if (!onCurve(h)) return base58(h);
   }
-  throw new Error("No USDC account address for that owner.");
+  throw new Error("No token account address for that owner.");
+}
+
+/** Someone's USDC account on Solana. */
+export function usdcAccountOf(owner: string, network: "test" | "main"): string {
+  return tokenAccountOf(owner, USDC_MINT[network]);
 }
 
 const shortVec = (n: number): Uint8Array => {
@@ -151,9 +156,9 @@ export function signSolanaMessage(text: string, secret: Uint8Array): Uint8Array 
 }
 
 /**
- * Signs a transaction built elsewhere (a Jupiter swap, fetched by our server
- * for this address). Only if this wallet is the one signer and pays the fee;
- * the server passes it on only if it is exactly the transaction it fetched.
+ * Signs a transaction built elsewhere (a Jupiter swap, fetched by this phone
+ * and checked by readJupiterSwap first). Only if this wallet is the one signer
+ * and pays the fee.
  */
 export function signPrepared(unsignedBase64: string, from: string, secret: Uint8Array): { tx: string; id: string } {
   const bytes = fromBase64(unsignedBase64);

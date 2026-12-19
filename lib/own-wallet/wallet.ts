@@ -22,6 +22,7 @@ import { patchCached, useCachedQuery } from "@/lib/cached-query";
 
 import { NATIVE } from "./amounts";
 import { ADDRESS_THIS, SWAP_ROUTER, USDC_TOKEN, WETH, approveData, exactInputSingleData, multicallData, signBase, signBaseCall, unwrapWethData } from "./base";
+import { checkBeforeSigning, jupiterQuote } from "./jupiter";
 import { addressesOf, type ChainKeys } from "./keys";
 import { proveAddresses } from "./proof";
 import { signPrepared, signSolana, usdcAccountOf } from "./solana";
@@ -164,8 +165,16 @@ export async function signAndSendPlan(accessToken: string, userId: string, plan:
   return followSend(accessToken, move);
 }
 
-/** A swap's price now: one coin for the other on the same network. */
-export function quoteSwap(accessToken: string, chain: OwnChain, from: OwnCoin, units: bigint): Promise<OwnSwapQuote> {
+/**
+ * A swap's price now: one coin for the other on the same network. Solana's
+ * comes straight from Jupiter to this phone (checked here); the others from
+ * our server.
+ */
+export async function quoteSwap(accessToken: string, chain: OwnChain, from: OwnCoin, units: bigint, wallet: { address: string; network: "test" | "main" }): Promise<OwnSwapQuote> {
+  if (chain === "solana") {
+    if (wallet.network !== "main") throw new Error("Swaps on Solana work on the main network only.");
+    return jupiterQuote(wallet.address, from as "SOL" | "USDC", units);
+  }
   return ownSwapQuote({ accessToken, chain, from, units: units.toString() });
 }
 
@@ -174,8 +183,8 @@ const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase()
 /**
  * Signs the swap on this phone (after Face ID / fingerprint / passcode) and
  * hands it to the server to pass on. Built here from the price, back into this
- * same wallet; only Solana's comes ready-made (Jupiter), and is signed only if
- * this wallet alone signs and pays for it.
+ * same wallet; only Solana's comes ready-made (Jupiter, fetched by this phone),
+ * and is signed only if it passes the check in jupiter.ts.
  */
 export async function signAndSwap(accessToken: string, userId: string, q: OwnSwapQuote, requestId: string, network: "test" | "main", from: string): Promise<OwnSend> {
   const keys = await unlock(userId, "Confirm this swap");
@@ -203,8 +212,9 @@ export async function signAndSwap(accessToken: string, userId: string, q: OwnSwa
   }
 
   if (q.chain === "solana") {
-    const { tx } = signPrepared(String(b["tx"]), keys.solana.address, keys.solana.secret);
-    const { move } = await ownSwap({ accessToken, chain: "solana", signed: tx, requestId, quoteId: String(b["quoteId"]) });
+    if (network !== "main") throw new Error("Swaps on Solana work on the main network only.");
+    const { tx } = signPrepared(checkBeforeSigning(q, keys.solana.address), keys.solana.address, keys.solana.secret);
+    const { move } = await ownSwap({ accessToken, chain: "solana", signed: tx, requestId });
     return followSend(accessToken, move);
   }
 

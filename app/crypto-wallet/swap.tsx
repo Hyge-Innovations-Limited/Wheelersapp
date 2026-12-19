@@ -74,7 +74,8 @@ export default function CryptoSwapScreen() {
       void (async () => {
         try {
           const { accessToken } = await signedIn(getAccessToken);
-          const q = await quoteSwap(accessToken, chain, from, units);
+          if (!row) return;
+          const q = await quoteSwap(accessToken, chain, from, units, { address: row.address, network });
           if (mine === asked.current) setQuote({ q, at: Date.now() });
         } catch (e) {
           if (mine === asked.current) setError(toUserMessage(e));
@@ -114,7 +115,7 @@ export default function CryptoSwapScreen() {
       const { accessToken, userId } = await signedIn(getAccessToken);
       if (Date.now() - quote.at > FRESH_MS) {
         // An old price is never signed: show the new one first.
-        const fresh = await quoteSwap(accessToken, chain, from, BigInt(quote.q.inUnits));
+        const fresh = await quoteSwap(accessToken, chain, from, BigInt(quote.q.inUnits), { address: row.address, network: me.network });
         setQuote({ q: fresh, at: Date.now() });
         setError("The price was updated. Check it and tap Swap again.");
         return;
