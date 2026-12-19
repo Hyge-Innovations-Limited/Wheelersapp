@@ -14,7 +14,7 @@ import { CryptoWalletBody } from "@/components/crypto-wallet-body";
 import { StellarWalletBody } from "@/components/stellar-wallet-body";
 import { useStellarWallet } from "@/components/stellar-wallet-bits";
 import { groupAccountNumber, money } from "@/components/rider/wallet-format";
-import { useCryptoWallet } from "@/lib/crypto-wallet";
+import { useOwnWallet } from "@/lib/own-wallet/wallet";
 import { useWalletOverview } from "@/lib/wallet-overview";
 import { useWalletTransactions } from "@/lib/wallet-transactions";
 
@@ -40,8 +40,8 @@ export default function WalletScreen() {
   const [copied, setCopied] = useState(false);
   // The Stellar wallet (mainnet): a second tab only when the server has it on for this rider.
   const stellarWallet = useStellarWallet(60_000);
-  // The passkey crypto wallet (19 Dec 2026): a Crypto tab only when the server has it on for this rider.
-  const cryptoWallet = useCryptoWallet(60_000);
+  // The crypto wallet (own keys, 19 Dec 2026): a Crypto tab only when the server has it on for this rider.
+  const cryptoWallet = useOwnWallet(60_000);
   const tabs = [
     "naira" as const,
     ...(stellarWallet.data?.enabled ? (["stellar"] as const) : []),

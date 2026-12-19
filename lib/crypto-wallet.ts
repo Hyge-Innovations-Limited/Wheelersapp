@@ -6,7 +6,7 @@ import {
   createCryptoWallet,
   getCryptoMove,
   getCryptoWallet,
-  getUsdcRate,
+  getOwnUsdcRate,
   prepareCryptoMove,
   submitCryptoMove,
   type CryptoMove,
@@ -49,7 +49,8 @@ export function useCryptoWallet(staleMs = 15_000) {
  * minutes at most. Null: show naira only.
  */
 export function useUsdcRate(): { ngnPerUsd: number; feePercent: number; nextAt: string } | null {
-  const q = useCachedQuery<UsdcRate>({ key: "crypto-wallet.rate", fetcher: (accessToken) => getUsdcRate({ accessToken }), staleMs: 5 * 60_000 });
+  // The own-key wallet's rate (the passkey wallet is not deployed and is being removed).
+  const q = useCachedQuery<UsdcRate>({ key: "own-wallet.rate", fetcher: (accessToken) => getOwnUsdcRate({ accessToken }), staleMs: 5 * 60_000 });
   const r = q.data;
   // A new rate comes on the hour and at half past: ask then, even with the screen left open.
   const nextAt = r?.enabled ? r.nextAt : null;

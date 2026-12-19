@@ -2874,3 +2874,100 @@ export type UsdcRate =
 export async function getUsdcRate(input: { accessToken: string }): Promise<UsdcRate> {
   return getJson("/wallet/crypto/rate", { accessToken: input.accessToken, fallbackError: "Could not load the USDC rate." });
 }
+
+// ── Own-key crypto wallet (19 Dec 2026, riders only) ────────────────────────
+// The rider's phone holds 12 words that make a Stellar, a Solana and a Base
+// wallet; the server keeps only the public addresses, reads balances, and
+// passes on sends the phone signed. The rider's own coins pay the network
+// fees; Wheelers holds no key. Servers without it, drivers, and anyone not
+// switched on get { enabled: false }: nothing shows.
+
+export type OwnChain = "stellar" | "solana" | "base";
+export type OwnCoin = "USDC" | "XLM" | "SOL" | "ETH";
+
+export interface OwnCoinRow {
+  coin: OwnCoin;
+  decimals: number;
+  /** In the coin's smallest unit; null when the network did not answer. */
+  units: string | null;
+  amount: string | null;
+  ngn: number | null;
+}
+
+export interface OwnChainRow {
+  chain: OwnChain;
+  address: string;
+  /** False: the network did not answer just now (shown as not read, never as zero). */
+  read: boolean;
+  /** Stellar: the account exists (after 1 XLM arrives). */
+  exists: boolean | null;
+  /** Stellar: USDC is switched on. Solana: a USDC account is there. Base: always. */
+  usdcReady: boolean | null;
+  native: OwnCoin;
+  /** The chain's own coin that can leave (Stellar keeps some locked). */
+  spendableNative: string | null;
+  coins: OwnCoinRow[];
+}
+
+export interface OwnSend {
+  id: string;
+  chain: OwnChain;
+  kind: "send" | "enable-usdc";
+  coin: OwnCoin;
+  units: string;
+  amount: string;
+  to: string;
+  status: "SUBMITTED" | "SUCCESS" | "FAILED";
+  txHash: string;
+  link: string | null;
+  at: string;
+}
+
+export interface OwnWalletReady {
+  chains: OwnChainRow[];
+  totalNgn: number | null;
+  /** The first deposit ($3) has arrived: sending is open for good. */
+  started: boolean;
+  /** Dollars still to add before the first deposit counts (null: a balance could not be read). */
+  addMoreUsd: number | null;
+  history: OwnSend[];
+}
+
+export type OwnWalletMe =
+  | { enabled: false }
+  | { enabled: true; network: "test" | "main"; minFirstDepositUsd: number; usdcFeePercent: number; wallet: OwnWalletReady | null };
+
+export async function getOwnWallet(input: { accessToken: string }): Promise<OwnWalletMe> {
+  return getJson("/wallet/own", { accessToken: input.accessToken, fallbackError: "Could not load your crypto wallet." });
+}
+
+export async function ownWalletChallenge(input: { accessToken: string }): Promise<{ code: string; network: "test" | "main" }> {
+  return postJson("/wallet/own/challenge", {}, { accessToken: input.accessToken, fallbackError: "Your wallet could not be set up just now. Try again." });
+}
+
+export async function keepOwnAddresses(input: { accessToken: string; code: string; addresses: { chain: OwnChain; address: string; signature: string }[] }): Promise<{ ok: true }> {
+  const { accessToken, ...body } = input;
+  return postJson("/wallet/own/addresses", body, { accessToken, fallbackError: "Your wallet could not be set up just now. Try again." });
+}
+
+export async function ownSendInfo(input: { accessToken: string; chain: OwnChain; coin?: OwnCoin; to?: string; toTokenAccount?: string }): Promise<Record<string, unknown>> {
+  const { accessToken, ...query } = input;
+  const qs = Object.entries(query)
+    .filter(([, v]) => typeof v === "string" && v)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v as string)}`)
+    .join("&");
+  return getJson(`/wallet/own/send-info?${qs}`, { accessToken, fallbackError: "The network did not answer. Try again." });
+}
+
+export async function ownSend(input: { accessToken: string; chain: OwnChain; signed: string; requestId: string; to?: string }): Promise<{ move: OwnSend }> {
+  const { accessToken, ...body } = input;
+  return postJson("/wallet/own/send", body, { accessToken, fallbackError: "Not sent. Your coins have not moved." });
+}
+
+export async function getOwnMove(input: { accessToken: string; id: string }): Promise<{ move: OwnSend }> {
+  return getJson(`/wallet/own/moves/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not check that." });
+}
+
+export async function getOwnUsdcRate(input: { accessToken: string }): Promise<UsdcRate> {
+  return getJson("/wallet/own/rate", { accessToken: input.accessToken, fallbackError: "Could not load the USDC rate." });
+}

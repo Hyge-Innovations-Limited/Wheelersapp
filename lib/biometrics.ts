@@ -64,3 +64,21 @@ export async function confirmOwner(reason: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * For the crypto wallet's 12 words: Face ID or a fingerprint, or the phone's
+ * own passcode if those fail (a wallet must never be locked out because a
+ * fingerprint stopped working). "none": this phone has no screen lock at all,
+ * "missing": this build has no Face ID part (update from the store).
+ */
+export async function confirmOwnerForWallet(reason: string): Promise<"ok" | "cancelled" | "none" | "missing"> {
+  const la = module();
+  if (!la) return "missing";
+  try {
+    if ((await la.getEnrolledLevelAsync()) === la.SecurityLevel.NONE) return "none";
+    const result = await la.authenticateAsync({ promptMessage: reason, disableDeviceFallback: false });
+    return result.success ? "ok" : "cancelled";
+  } catch {
+    return "cancelled";
+  }
+}
