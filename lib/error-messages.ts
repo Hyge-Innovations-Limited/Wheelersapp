@@ -50,7 +50,24 @@ const DEVELOPER_SHAPED = [
   "lan ip",
   "127.0.0.1",
   "localhost",
+  // Another service's own refusal (Google, a payment or chain provider), never ours to a rider (19 Dec 2026:
+  // "The caller does not have permission" reached the trip search).
+  "caller does not have permission",
+  "permission denied",
+  "permission_denied",
+  "request_denied",
+  "api key",
+  "api_key",
+  "apikey",
+  "billing",
+  "quota",
+  "over_query_limit",
+  "rate limit",
+  "access denied",
 ];
+
+/** A code, not a sentence: snake_case words ("google_geocode_failed:403", "tx_bad_seq"). */
+const CODE_SHAPED = /\b[a-z0-9]+(?:_[a-z0-9]+)+\b/i;
 
 const CONNECTIVITY_MESSAGE =
   "You appear to be offline. Check your data connection and try again.";
@@ -113,6 +130,7 @@ function looksLikeDeveloperMessage(message: string): boolean {
     normalized.length === 0 ||
     normalized.length > 220 ||
     HTTP_STATUS_PHRASES.has(normalized) ||
+    CODE_SHAPED.test(normalized) ||
     DEVELOPER_SHAPED.some((fragment) => normalized.includes(fragment))
   );
 }

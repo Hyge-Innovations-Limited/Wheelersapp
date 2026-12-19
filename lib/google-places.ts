@@ -286,11 +286,22 @@ export function ownPlacesOn(): boolean {
   return ourPlaces.isOn();
 }
 
+/**
+ * What the rider reads whenever Google says no (no key, a key not allowed,
+ * billing, quota). Google's own words are for us (placesLog, and the error's
+ * `cause`), never for the screen: "The caller does not have permission" told
+ * a rider nothing (19 Dec 2026).
+ */
+const PLACE_SEARCH_UNAVAILABLE = "Place search is unavailable right now. Please type your address in full.";
+function googleSaidNo(said: string): Error {
+  return new Error(PLACE_SEARCH_UNAVAILABLE, { cause: said });
+}
+
 function getGoogleMapsApiKey(): string {
   if (!googleMapsApiKey) {
     // The console warning at module load carries the diagnosis; this is what
     // the rider sees, and it must not mention an environment variable.
-    throw new Error("Place search is unavailable right now. Please type your address in full.");
+    throw new Error(PLACE_SEARCH_UNAVAILABLE);
   }
 
   return googleMapsApiKey;
@@ -519,7 +530,7 @@ async function fetchGoogleAutocompletePredictions(
 
   if (!response.ok) {
     placesLog(`autocomplete (new) ← HTTP ${response.status}`, { body: data });
-    throw new Error(data.error?.message ?? `google_places_failed:${response.status}`);
+    throw googleSaidNo(data.error?.message ?? `google_places_failed:${response.status}`);
   }
 
   const predictions = (data.suggestions ?? [])
@@ -566,7 +577,7 @@ async function fetchGoogleGeocodeResults(query: string): Promise<GoogleGeocodeRe
 
   if (!response.ok) {
     placesLog(`geocode ← HTTP ${response.status}`, { body: data });
-    throw new Error(`google_geocode_failed:${response.status}`);
+    throw googleSaidNo(`google_geocode_failed:${response.status}`);
   }
 
   placesLog(`geocode ← ${data.status}`, {
@@ -590,7 +601,7 @@ async function fetchGoogleGeocodeResults(query: string): Promise<GoogleGeocodeRe
     return [];
   }
 
-  throw new Error(data.error_message ?? `google_geocode_failed:${data.status ?? "unknown"}`);
+  throw googleSaidNo(data.error_message ?? `google_geocode_failed:${data.status ?? "unknown"}`);
 }
 
 function mapGeocodeResultToResolvedPlace(result: GoogleGeocodeResult): ResolvedPlace | null {

@@ -140,3 +140,25 @@ test('retryable is set for the failures worth retrying', () => {
   // A 409 means the world moved on; hammering the same call will not fix it.
   assert.equal(describeError(new FakeApiError('Already taken.', 409)).retryable, false);
 });
+
+test('another service\'s refusal never reaches the rider, even with no status (Google said "The caller does not have permission", 19 Dec 2026)', () => {
+  const fallback = 'We could not search for places just now.';
+  for (const raw of [
+    'The caller does not have permission',
+    'PERMISSION_DENIED',
+    'REQUEST_DENIED',
+    'This API key is not authorized to use this service or API.',
+    'You must enable Billing on the Google Cloud Project',
+    'Quota exceeded for quota metric',
+    'google_geocode_failed:403',
+    'google_places_failed:500',
+    'tx_failed,op_under_dest_min',
+  ]) {
+    assert.equal(toUserMessage(new Error(raw), fallback), fallback, raw);
+    assert.equal(toUserMessage(new FakeApiError(raw, 400), fallback), fallback, `${raw} (with a status)`);
+  }
+  // Our own words still pass, including ones with numbers and money.
+  for (const kept of ['Place search is unavailable right now. Please type your address in full.', 'The smallest withdrawal is NGN 1,000.', 'Keep it to 280 characters.']) {
+    assert.equal(toUserMessage(new Error(kept), fallback), kept);
+  }
+});
