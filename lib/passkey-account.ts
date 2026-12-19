@@ -11,14 +11,18 @@ import { firstNameOf } from "@/lib/rider-sign-in";
 
 const OFFERED_KEY = PASSKEY_OFFERED_KEY;
 
-/** Makes a passkey on this phone for the signed-in account. Throws PasskeyCancelled when they close the prompt. */
-export async function addPasskeyForThisPhone(accessToken: string): Promise<void> {
+/**
+ * Makes a passkey on this phone for the signed-in account. Throws PasskeyCancelled when they close the prompt.
+ * Gives back the new passkey's id (the crypto wallet uses it as its first phone).
+ */
+export async function addPasskeyForThisPhone(accessToken: string): Promise<string> {
   const options = await passkeyRegistrationOptions({ accessToken });
   const response = await makePasskey(options);
   await savePasskey({ accessToken, response, deviceName: thisDeviceName() });
   // Next sign-in on this phone offers the passkey first, greeting them by name.
   const profile = await getCurrentProfile({ accessToken }).catch(() => null);
   await rememberPasskeyHere(profile?.user.name ? firstNameOf(profile.user.name) : null, profile?.user.id ?? null);
+  return typeof response.id === "string" ? response.id : "";
 }
 
 /** The sign-in checked this run: signing out and in again (maybe another account) is checked again. */

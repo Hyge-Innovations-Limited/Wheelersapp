@@ -10,9 +10,11 @@ import { useDepositAccount } from "@/components/rider/deposit-account";
 import { RButton, RCard, RLink, RScreen, RText, rider } from "@/components/rider/kit";
 import { RideCreditCard } from "@/components/rider/ride-credit-card";
 import { TransactionRow } from "@/components/rider/transaction-row";
+import { CryptoWalletBody } from "@/components/crypto-wallet-body";
 import { StellarWalletBody } from "@/components/stellar-wallet-body";
 import { useStellarWallet } from "@/components/stellar-wallet-bits";
 import { groupAccountNumber, money } from "@/components/rider/wallet-format";
+import { useCryptoWallet } from "@/lib/crypto-wallet";
 import { useWalletOverview } from "@/lib/wallet-overview";
 import { useWalletTransactions } from "@/lib/wallet-transactions";
 
@@ -38,8 +40,16 @@ export default function WalletScreen() {
   const [copied, setCopied] = useState(false);
   // The Stellar wallet (mainnet): a second tab only when the server has it on for this rider.
   const stellarWallet = useStellarWallet(60_000);
-  const [tab, setTab] = useState<"naira" | "stellar">("naira");
+  // The passkey crypto wallet (19 Dec 2026): a Crypto tab only when the server has it on for this rider.
+  const cryptoWallet = useCryptoWallet(60_000);
+  const tabs = [
+    "naira" as const,
+    ...(stellarWallet.data?.enabled ? (["stellar"] as const) : []),
+    ...(cryptoWallet.data?.enabled ? (["crypto"] as const) : []),
+  ];
+  const [tab, setTab] = useState<"naira" | "stellar" | "crypto">("naira");
   const showStellar = Boolean(stellarWallet.data?.enabled) && tab === "stellar";
+  const showCrypto = Boolean(cryptoWallet.data?.enabled) && tab === "crypto";
   const handledRedirectRef = useRef<string | null>(null);
 
   const redirectReason = firstParam(params.redirectReason);
@@ -80,17 +90,18 @@ export default function WalletScreen() {
   const refreshTransactions = transactions.refresh;
   const reloadDeposit = deposit.reload;
   const refreshStellar = stellarWallet.refresh;
+  const refreshCrypto = cryptoWallet.refresh;
 
   // No fetch on coming back: money that moved (added, withdrawn, a ride) is already here, live (lib/wallet-live.ts).
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshWalletOverview(), refreshTransactions(), reloadDeposit(), refreshStellar()]);
+      await Promise.all([refreshWalletOverview(), refreshTransactions(), reloadDeposit(), refreshStellar(), refreshCrypto()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshStellar, refreshTransactions, refreshWalletOverview, reloadDeposit]);
+  }, [refreshCrypto, refreshStellar, refreshTransactions, refreshWalletOverview, reloadDeposit]);
 
   const account = deposit.status === "ready" ? deposit.account : null;
 
@@ -133,9 +144,9 @@ export default function WalletScreen() {
         Wallet
       </RText>
 
-      {stellarWallet.data?.enabled ? (
+      {tabs.length > 1 ? (
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {(["naira", "stellar"] as const).map((t) => (
+          {tabs.map((t) => (
             <Pressable
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === t }}
@@ -143,14 +154,14 @@ export default function WalletScreen() {
               onPress={() => setTab(t)}
               style={[styles.tab, tab === t ? styles.tabOn : null]}>
               <RText color={tab === t ? rider.colors.ink : rider.colors.muted} variant="smallBold">
-                {t === "naira" ? "Naira" : "Stellar"}
+                {t === "naira" ? "Naira" : t === "stellar" ? "Stellar" : "Crypto"}
               </RText>
             </Pressable>
           ))}
         </View>
       ) : null}
 
-      {showStellar ? <StellarWalletBody /> : (
+      {showCrypto ? <CryptoWalletBody /> : showStellar ? <StellarWalletBody /> : (
       <>
       <RCard style={styles.balanceCard} tone="ink">
         <View style={styles.balanceCopy}>
