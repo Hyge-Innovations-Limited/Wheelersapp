@@ -22,6 +22,7 @@ import { clearCachedQueries } from "@/lib/cache-store";
 import { stopDriverLivenessUpdates } from "@/lib/background-location";
 import { disableStandby } from "@/lib/standby-location";
 import { clearStoredAuthState } from "@/lib/auth-state";
+import { forget as forgetWalletKeys } from "@/lib/own-wallet/vault";
 
 interface AuthContextValue {
   /** Returns the locally stored access token, or null. */
@@ -70,6 +71,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const logout = useCallback(async () => {
     // Location first: a signed-out phone must not keep reporting where it is.
     await Promise.all([stopDriverLivenessUpdates(), disableStandby()]).catch(() => undefined);
+    // A crypto wallet unlocked a moment ago is locked again (its words stay on the phone, behind Face ID).
+    forgetWalletKeys();
     // Tell the backend to blacklist this token
     try {
       const token = await getStoredLocalAccessToken();

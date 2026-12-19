@@ -179,3 +179,15 @@ test('coins, MetaMask style: USDC is one row across networks (7 and 6 places), b
   assert.equal(W.movesFor(moves, 'ETH').length, 1, 'a swap into ETH shows on ETH');
   assert.equal(W.movesFor(moves, undefined, 'stellar').length, 1);
 });
+
+test('a fee beyond what a move ever costs is never signed, whatever the server says (Stellar 0.01 XLM; Base 1,000,000 gas at 5 gwei)', async () => {
+  const k = await W.keysFrom(ABOUT);
+  const stellar = (fee) => W.signStellar({ source: k.stellar.address, sequence: '1', fee, network: 'test', maxTime: 1, op: { type: 'enableUsdc' } }, k.stellar.secret, k.stellar.publicKey);
+  assert.ok(stellar(100_000).xdr);
+  for (const fee of [100_001, 10 ** 9, 99, 1.5, Number.NaN]) assert.throws(() => stellar(fee), /network fee is too high/);
+  const base = (over) => W.signBaseCall({ network: 'test', to: W.SWAP_ROUTER.test, value: 0n, data: W.approveData(W.SWAP_ROUTER.test, 1n), nonce: 0n, gas: 300_000n, maxFeePerGas: 11_000_000n, maxPriorityFeePerGas: 1_000_000n, ...over }, k.base.privateKey);
+  assert.ok(base({ gas: 1_000_000n, maxFeePerGas: 5_000_000_000n }).raw);
+  for (const over of [{ gas: 1_000_001n }, { gas: 0n }, { maxFeePerGas: 5_000_000_001n }, { maxPriorityFeePerGas: 12_000_000n }, { maxPriorityFeePerGas: -1n }]) {
+    assert.throws(() => base(over), /network fee is too high/);
+  }
+});

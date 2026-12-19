@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { AppState } from "react-native";
 
 import { confirmOwnerForWallet } from "@/lib/biometrics";
 
@@ -11,7 +12,8 @@ import { keysFrom, tidyWords, wordsOk, type ChainKeys } from "./keys";
  * passcode. Never sent anywhere, never logged.
  *
  * After an unlock, the keys stay in memory for two minutes, so a send right
- * after opening the wallet does not ask twice; then they are dropped.
+ * after opening the wallet does not ask twice; then they are dropped, and
+ * at once when the app goes to the background or the rider signs out.
  */
 
 const STORE = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
@@ -37,6 +39,11 @@ export function forget() {
   if (unlocked) clearTimeout(unlocked.timer);
   unlocked = null;
 }
+
+// The phone left in a pocket or handed over with Wheelers in the background: the next send asks again.
+AppState.addEventListener("change", (state) => {
+  if (state === "background") forget();
+});
 
 function keep(userId: string, words: string, keys: ChainKeys) {
   forget();

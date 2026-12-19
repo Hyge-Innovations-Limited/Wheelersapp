@@ -1,7 +1,7 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha2";
 
-import { base64, concat, stellarKey, utf8 } from "./encode";
+import { base64, concat, FEE_TOO_HIGH, stellarKey, utf8 } from "./encode";
 
 /**
  * Building and signing a Stellar send on the phone (XDR written by hand: three
@@ -155,7 +155,11 @@ export function stellarTxHash(t: StellarTx): Uint8Array {
 }
 
 /** The signed transaction, as the network takes it (base64 XDR). */
+/** The most this phone pays Stellar for one move, whatever it is told (0.01 XLM; usually 0.00001). */
+export const STELLAR_MAX_FEE = 100_000;
+
 export function signStellar(t: StellarTx, secret: Uint8Array, publicKey: Uint8Array): { xdr: string; hash: Uint8Array } {
+  if (!Number.isInteger(t.fee) || t.fee < 100 || t.fee > STELLAR_MAX_FEE) throw new Error(FEE_TOO_HIGH);
   const hash = stellarTxHash(t);
   const signature = ed25519.sign(hash, secret);
   const x = new Xdr().u32(2).fixed(txBody(t)).u32(1).fixed(publicKey.slice(28, 32)).varBytes(signature);

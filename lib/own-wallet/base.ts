@@ -1,7 +1,7 @@
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 
-import { concat, fromHex, hex, utf8 } from "./encode";
+import { concat, FEE_TOO_HIGH, fromHex, hex, utf8 } from "./encode";
 
 /**
  * Building and signing a Base send on the phone (an EIP-1559 transaction,
@@ -86,7 +86,17 @@ function callFields(c: BaseCall): Rlp[] {
 }
 
 /** Signs any Base transaction (0x hex, as the network takes it) and its id. */
+/**
+ * The most this phone lets a Base move cost, whatever it is told: 1,000,000 gas at
+ * 5 gwei (0.005 ETH; a swap usually costs well under 0.0001 ETH).
+ */
+export const BASE_MAX_GAS = 1_000_000n;
+export const BASE_MAX_FEE_PER_GAS = 5_000_000_000n;
+
 export function signBaseCall(c: BaseCall, privateKey: Uint8Array): { raw: string; id: string } {
+  if (c.gas <= 0n || c.gas > BASE_MAX_GAS || c.maxFeePerGas <= 0n || c.maxFeePerGas > BASE_MAX_FEE_PER_GAS || c.maxPriorityFeePerGas < 0n || c.maxPriorityFeePerGas > c.maxFeePerGas) {
+    throw new Error(FEE_TOO_HIGH);
+  }
   const unsigned = concat(Uint8Array.of(2), rlp(callFields(c)));
   const sig = secp256k1.sign(keccak_256(unsigned), privateKey);
   const signed = concat(Uint8Array.of(2), rlp([...callFields(c), intBytes(BigInt(sig.recovery)), intBytes(sig.r), intBytes(sig.s)]));

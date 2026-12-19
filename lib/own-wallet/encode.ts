@@ -188,3 +188,6 @@ export function solanaAddress(text: string): string | null {
   const bytes = fromBase58(t);
   return bytes && bytes.length === 32 && base58(bytes) === t ? t : null;
 }
+
+/** Said when the network fee given is beyond what this phone ever signs (stellar.ts, base.ts). */
+export const FEE_TOO_HIGH = "The network fee is too high right now. Try again later.";
