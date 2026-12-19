@@ -8,7 +8,7 @@ import { CoinDot, nairaText, shortAddress } from "@/components/stellar-wallet-bi
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import type { CryptoMove, CryptoWalletMe } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { coinAmount, createWallet, inHours, PasskeyCancelled, readyWallet, unlockName, useCryptoWallet } from "@/lib/crypto-wallet";
+import { coinAmount, createWallet, inHours, PasskeyCancelled, rateTime, readyWallet, unlockName, useCryptoWallet, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
 
 const { colors } = rider;
@@ -28,6 +28,7 @@ export function CryptoWalletBody() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [triedOnce, setTriedOnce] = useState(false);
+  const rate = useUsdcRate();
 
   const status = me?.enabled ? (me.wallet?.status ?? null) : null;
   const wallet = readyWallet(me);
@@ -146,6 +147,16 @@ export function CryptoWalletBody() {
         <Row icon="sparkles-outline" onPress={() => router.push("/crypto-wallet/update" as Href)} strong sub="Same address, same coins" title="Wallet update ready" />
       ) : null}
 
+      {rate ? (
+        <RCard style={styles.rateCard}>
+          <View style={styles.flex}>
+            <RText variant="bodyBold">Rides in USDC</RText>
+            <RText color={colors.muted} variant="small">{`${rate.feePercent}% fee · next rate ${rateTime(rate.nextAt)}`}</RText>
+          </View>
+          <RText style={styles.mono} variant="bodyBold">{`₦${rate.ngnPerUsd.toLocaleString("en-NG", { maximumFractionDigits: 2 })} / $1`}</RText>
+        </RCard>
+      ) : null}
+
       <Row
         icon="phone-portrait-outline"
         onPress={() => router.push("/crypto-wallet/phones" as Href)}
@@ -235,6 +246,7 @@ const styles = StyleSheet.create({
   right: { alignItems: "flex-end", flexShrink: 0 },
   mono: { fontVariant: ["tabular-nums"] },
   rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
+  rateCard: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { borderColor: colors.orange, backgroundColor: colors.orangeSoft },
   pressed: { opacity: 0.72 },
   moveRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },

@@ -1,10 +1,12 @@
 import * as Crypto from "expo-crypto";
+import { useEffect } from "react";
 import { Platform } from "react-native";
 
 import {
   createCryptoWallet,
   getCryptoMove,
   getCryptoWallet,
+  getUsdcRate,
   prepareCryptoMove,
   submitCryptoMove,
   type CryptoMove,
@@ -12,13 +14,14 @@ import {
   type CryptoPrepared,
   type CryptoWalletMe,
   type CryptoWalletReady,
+  type UsdcRate,
 } from "@/lib/api";
 import { patchCached, useCachedQuery } from "@/lib/cached-query";
 import { addPasskeyForThisPhone } from "@/lib/passkey-account";
 import { base64Url, passkeyOptions, submitBody, textOf } from "@/lib/crypto-wallet-format";
 import { PasskeyCancelled, passkeysAvailable, signWithPasskey } from "@/lib/passkeys";
 
-export { coinAmount, inHours, nairaPerCoin, sentToday } from "@/lib/crypto-wallet-format";
+export { coinAmount, inHours, nairaPerCoin, rateTime, sentToday, usdcForNaira, usdcText } from "@/lib/crypto-wallet-format";
 
 /**
  * The crypto wallet (riders only, 19 Dec 2026): a wallet contract on Stellar
@@ -38,6 +41,29 @@ export function useCryptoWallet(staleMs = 15_000) {
     fetcher: (accessToken) => getCryptoWallet({ accessToken }),
     staleMs,
   });
+}
+
+/**
+ * The rate ride prices are shown at in USDC, for riders whose crypto wallet
+ * is made. It changes on the hour and at half past; asked again every 5
+ * minutes at most. Null: show naira only.
+ */
+export function useUsdcRate(): { ngnPerUsd: number; feePercent: number; nextAt: string } | null {
+  const q = useCachedQuery<UsdcRate>({ key: "crypto-wallet.rate", fetcher: (accessToken) => getUsdcRate({ accessToken }), staleMs: 5 * 60_000 });
+  const r = q.data;
+  // A new rate comes on the hour and at half past: ask then, even with the screen left open.
+  const nextAt = r?.enabled ? r.nextAt : null;
+  const refresh = q.refresh;
+  useEffect(() => {
+    if (!nextAt) return;
+    const wait = Math.max(5_000, new Date(nextAt).getTime() - Date.now() + 5_000);
+    const timer = setTimeout(() => void refresh(), Math.min(wait, 31 * 60_000));
+    return () => clearTimeout(timer);
+  }, [nextAt, refresh]);
+  if (!r?.enabled || !r.show || !r.ngnPerUsd) return null;
+  // A rate from a half hour that has ended is not shown as if it were now.
+  if (Date.now() > new Date(r.nextAt).getTime() + 5 * 60_000) return null;
+  return { ngnPerUsd: r.ngnPerUsd, feePercent: r.feePercent, nextAt: r.nextAt };
 }
 
 export function readyWallet(me: CryptoWalletMe | null): CryptoWalletReady | null {

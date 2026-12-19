@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 
+import { UsdcPrice } from "@/components/rider/usdc-price";
 import { naira, rider } from "@/constants/rider-theme";
 import { settleTypedPrice } from "@/lib/typed-price";
 
@@ -260,6 +261,9 @@ export function PriceCard({
         </Pressable>
       </View>
 
+      {/* A crypto wallet rider also sees it in USDC (19 Dec 2026). */}
+      {!editing ? <UsdcPrice ngn={loading ? null : amountNgn} style={styles.usdc} /> : null}
+
       {lowNote && !editing ? (
         <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.2} style={styles.reason}>
           {lowNote}
@@ -382,6 +386,7 @@ export function PriceCardChip({
 }
 
 const styles = StyleSheet.create({
+  usdc: { textAlign: "center", marginTop: -4 },
   card: { paddingVertical: 14, paddingHorizontal: 16, borderRadius: 24, backgroundColor: colors.ink, gap: 8 },
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 12 },
   label: { fontFamily: fonts.regular, fontSize: 14, color: colors.onInkMuted },

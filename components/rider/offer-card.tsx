@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { RAvatar } from "@/components/rider/kit";
 import { CheckChips, ChecksSheet } from "@/components/rider/safety-sheets";
+import { UsdcPrice } from "@/components/rider/usdc-price";
 import { CHECK_WORDS } from "@/lib/rider-safety";
 import { avatarCachePolicy, reputationLine } from "@/lib/driver-photo";
 import { naira, rider } from "@/constants/rider-theme";
@@ -74,12 +75,15 @@ export function OfferCard({
             </Text>
           ) : null}
         </View>
-        <Text
-          maxFontSizeMultiplier={1.1}
-          numberOfLines={1}
-          style={[styles.price, { color: colors.ink }]}>
-          {price}
-        </Text>
+        <View style={styles.priceCol}>
+          <Text
+            maxFontSizeMultiplier={1.1}
+            numberOfLines={1}
+            style={[styles.price, { color: colors.ink }]}>
+            {price}
+          </Text>
+          <UsdcPrice ngn={offer.counterOfferNgn} />
+        </View>
       </View>
 
       {checks.length > 0 ? (
@@ -161,6 +165,7 @@ export function OfferCard({
 }
 
 const styles = StyleSheet.create({
+  priceCol: { alignItems: "flex-end", flexShrink: 0 },
   card: { padding: 14, borderRadius: rider.radius.xl, gap: 10 },
   // A border dark enough to stand off the cream page (3:1 on white); the first offer's is orange.
   cardFeatured: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.orange },

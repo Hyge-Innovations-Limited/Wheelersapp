@@ -3,6 +3,7 @@ import { Alert, AppState, StyleSheet, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 import { RAvatar, RButton, RCard, RLink, RText, naira, rider } from '@/components/rider/kit';
+import { UsdcPrice } from '@/components/rider/usdc-price';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -88,7 +89,10 @@ export function LateOfferCard({ late, onDone, leave }: { late: LateView; onDone:
             {`${first.driverName.split(' ')[0]} · ${first.etaMin} min away${more > 0 ? ` · ${more} more` : ''}`}
           </RText>
         </View>
-        <RText variant="figure">{naira(first.priceNgn)}</RText>
+        <View style={styles.priceCol}>
+          <RText variant="figure">{naira(first.priceNgn)}</RText>
+          <UsdcPrice ngn={first.priceNgn} />
+        </View>
       </View>
       <RText color={rider.colors.muted} numberOfLines={2} variant="small">
         {[`${shortPlace(late.pickupAddress)} to ${shortPlace(late.destAddress)}`, searchedLine(late, Date.now())].filter(Boolean).join(' · ')}
@@ -100,6 +104,7 @@ export function LateOfferCard({ late, onDone, leave }: { late: LateView; onDone:
 }
 
 const styles = StyleSheet.create({
+  priceCol: { alignItems: 'flex-end', flexShrink: 0 },
   card: { gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   words: { flex: 1, minWidth: 0 },

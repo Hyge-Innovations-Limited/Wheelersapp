@@ -2865,3 +2865,12 @@ export async function submitCryptoMove(input: {
 export async function getCryptoMove(input: { accessToken: string; id: string }): Promise<{ move: CryptoMove }> {
   return getJson(`/wallet/crypto/moves/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not check that." });
 }
+
+/** The half-hour rate ride prices are shown at in USDC (+ the partner's fee). `show` false: naira only. */
+export type UsdcRate =
+  | { enabled: false }
+  | { enabled: true; show: boolean; ngnPerUsd: number | null; feePercent: number; setAt: string | null; nextAt: string };
+
+export async function getUsdcRate(input: { accessToken: string }): Promise<UsdcRate> {
+  return getJson("/wallet/crypto/rate", { accessToken: input.accessToken, fallbackError: "Could not load the USDC rate." });
+}
