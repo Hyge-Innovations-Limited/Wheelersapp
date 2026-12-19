@@ -10,7 +10,7 @@ import { USDC_MINT, tokenAccountOf } from "./solana";
  * same check. Main network only (Jupiter has no devnet).
  *
  * The check (readJupiterSwap, the same rules as the server's): the rider alone
- * signs and pays; nothing but Solana's own programs and one Jupiter swap; the
+ * signs and pays; nothing but Solana's own programs and one standard Jupiter swap; the
  * coins leave from and come back to the rider's own accounts; no platform fee;
  * slippage at most 0.5%; priority fee at most 200,000 lamports. What it swaps
  * and the least it gets are read from the swap itself, not from Jupiter's words.
@@ -29,10 +29,49 @@ const ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
 export const JUPITER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 
-/** Jupiter's two swap instructions (exact amount in): where the rider, the coin accounts in and out, and the unused slots (Jupiter's own id) sit. */
-const ROUTES: Record<string, { signer: number; source: number; destination: number; unused: number[] }> = {
-  e517cb977ae3ad2a: { signer: 1, source: 2, destination: 3, unused: [4, 6] }, // route
-  c1209b3341d69c81: { signer: 2, source: 3, destination: 6, unused: [9] }, // shared_accounts_route
+const u64 = (d: Uint8Array, o: number): bigint => {
+  let v = 0n;
+  for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(d[o + i]);
+  return v;
+};
+const hex8 = (d: Uint8Array) => Array.from(d.subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/**
+ * Every standard Jupiter v6 swap that takes an exact amount in (from the
+ * program's own IDL on Solana, read 19 Dec 2026), the same table as the
+ * server's: where the rider, the coin accounts in and out, the token programs
+ * and the unused slots (Jupiter's own id) sit, and where the amounts are.
+ *   v1: route_plan first, then in u64, quoted out u64, slippage u16, platform fee u8 (the last 19 bytes)
+ *   v2: in u64, quoted out u64, slippage u16, platform fee u16, positive slippage u16, then route_plan
+ * Not taken: "exact out" swaps (never asked for) and the "token ledger" ones
+ * (their amount in is not in the swap, so it cannot be checked).
+ */
+interface Route {
+  signer: number;
+  source: number;
+  destination: number;
+  tokenPrograms: number[];
+  unused: number[];
+  amounts: (d: Uint8Array) => { inUnits: bigint; quotedOutUnits: bigint; slippage: number; platformFee: number } | null;
+}
+const v1Amounts = (d: Uint8Array) => {
+  if (d.length < 8 + 4 + 19) return null;
+  const t = d.length - 19;
+  return { inUnits: u64(d, t), quotedOutUnits: u64(d, t + 8), slippage: d[t + 16] | (d[t + 17] << 8), platformFee: d[t + 18] };
+};
+const v2Amounts = (at: number) => (d: Uint8Array) => {
+  if (d.length < at + 22 + 4) return null;
+  return { inUnits: u64(d, at), quotedOutUnits: u64(d, at + 8), slippage: d[at + 16] | (d[at + 17] << 8), platformFee: d[at + 18] | (d[at + 19] << 8) };
+};
+const ROUTE_V2 = { signer: 0, source: 1, destination: 2, tokenPrograms: [5, 6], unused: [7] };
+const SHARED_V2 = { signer: 1, source: 2, destination: 5, tokenPrograms: [8, 9], unused: [] as number[] };
+export const ROUTES: Record<string, Route> = {
+  e517cb977ae3ad2a: { signer: 1, source: 2, destination: 3, tokenPrograms: [0], unused: [4, 6], amounts: v1Amounts }, // route
+  c1209b3341d69c81: { signer: 2, source: 3, destination: 6, tokenPrograms: [0], unused: [9], amounts: v1Amounts }, // shared_accounts_route
+  bb64facc31c4af14: { ...ROUTE_V2, amounts: v2Amounts(8) }, // route_v2
+  a0752c34dc4d5140: { ...ROUTE_V2, amounts: v2Amounts(8) }, // route_with_attestation
+  d19853937cfed8e9: { ...SHARED_V2, amounts: v2Amounts(9) }, // shared_accounts_route_v2 (after the 1-byte id)
+  "252ef97ec9a238ca": { ...SHARED_V2, amounts: v2Amounts(9) }, // shared_accounts_route_with_attestation
 };
 
 const NOT_OURS = "That swap is not one to sign here.";
@@ -48,12 +87,6 @@ export interface JupiterSwap {
   priorityLamports: bigint;
 }
 
-const u64 = (d: Uint8Array, o: number): bigint => {
-  let v = 0n;
-  for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(d[o + i]);
-  return v;
-};
-const hex8 = (d: Uint8Array) => Array.from(d.subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** A Jupiter swap (signed or not) for this owner, or null when it is anything else. */
 export function readJupiterSwap(bytes: Uint8Array, owner: string, usdcMint: string): JupiterSwap | null {
@@ -145,17 +178,15 @@ export function readJupiterSwap(bytes: Uint8Array, owner: string, usdcMint: stri
         return null;
       }
       if (program === JUPITER && !swap) {
-        const r = d.length >= 8 + 19 ? ROUTES[hex8(d)] : undefined;
-        if (!r || a[0] !== TOKEN || a[r.signer] !== owner || r.unused.some((i) => a[i] !== JUPITER)) return null;
+        const r = d.length >= 8 ? ROUTES[hex8(d)] : undefined;
+        if (!r || a[r.signer] !== owner || r.tokenPrograms.some((i) => a[i] !== TOKEN) || r.unused.some((i) => a[i] !== JUPITER)) return null;
         const source = a[r.source];
         const destination = a[r.destination];
         if (!mine(source) || !mine(destination) || source === destination) return null;
-        const t = d.length - 19;
-        const slippage = d[t + 16] | (d[t + 17] << 8);
-        if (d[t + 18] !== 0 || slippage > SWAP_SLIPPAGE_BPS) return null;
-        const quotedOutUnits = u64(d, t + 8);
+        const m = r.amounts(d);
+        if (!m || m.platformFee !== 0 || m.slippage > SWAP_SLIPPAGE_BPS) return null;
         const from = source === usdcAccount ? "USDC" : "SOL";
-        swap = { from, to: from === "USDC" ? "SOL" : "USDC", inUnits: u64(d, t), quotedOutUnits, minOutUnits: (quotedOutUnits * BigInt(10_000 - slippage)) / 10_000n };
+        swap = { from, to: from === "USDC" ? "SOL" : "USDC", inUnits: m.inUnits, quotedOutUnits: m.quotedOutUnits, minOutUnits: (m.quotedOutUnits * BigInt(10_000 - m.slippage)) / 10_000n };
         continue;
       }
       return null;
