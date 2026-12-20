@@ -1,7 +1,6 @@
 import { Image } from "expo-image";
 import { Href, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
@@ -22,9 +21,9 @@ const SHOWS: { show: Show; label: string }[] = [
 ];
 
 /**
- * Events in Lagos (Timi, 5 Dec 2026): parties and conferences, the soonest first. Wheelers sells no ticket: Get
- * ticket opens the organiser's own page, with nothing asked first; Book a ride opens the booking with the venue
- * already in the To field.
+ * Events in Lagos (Timi, 5 Dec 2026): parties and conferences, the soonest first. The one button is Book a ride: it
+ * opens the booking with the venue already in the To field. Wheelers sells no ticket and, since 20 Dec 2026 (Timi),
+ * links to no ticket seller either.
  */
 export default function EventsScreen() {
   const router = useRouter();
@@ -93,10 +92,6 @@ export default function EventsScreen() {
               count(event, "book_ride");
               router.push({ pathname: "/destination-search", params: { destination: rideDestination(event) } } as Href);
             }}
-            onTicket={() => {
-              count(event, "get_ticket");
-              void WebBrowser.openBrowserAsync(event.ticketUrl).catch(() => undefined);
-            }}
           />
         ))
       ) : loading || (failed && refreshing) ? (
@@ -117,7 +112,7 @@ export default function EventsScreen() {
   );
 }
 
-function EventCard({ event, onRide, onTicket }: { event: AppEvent; onRide: () => void; onTicket: () => void }) {
+function EventCard({ event, onRide }: { event: AppEvent; onRide: () => void }) {
   const [posterFailed, setPosterFailed] = useState(false);
   const day = eventDay(event.date);
   const price = event.price ? eventPrice(event.price) : null;
@@ -182,10 +177,7 @@ function EventCard({ event, onRide, onTicket }: { event: AppEvent; onRide: () =>
           ) : null}
         </View>
       </View>
-      <View style={styles.actions}>
-        <RButton accessibilityLabel={`Get ticket for ${event.name}`} onPress={onTicket} size="md" style={styles.action} title="Get ticket" variant="dark" />
-        <RButton accessibilityLabel={`Book a ride to ${event.venue}`} onPress={onRide} size="md" style={styles.action} title="Book a ride" />
-      </View>
+      <RButton accessibilityLabel={`Book a ride to ${event.venue}`} onPress={onRide} size="md" title="Book a ride" />
     </View>
   );
 }
@@ -247,6 +239,4 @@ const styles = StyleSheet.create({
   priceFigure: { fontFamily: fonts.display, fontSize: 21, lineHeight: 24, letterSpacing: -0.4, fontVariant: ["tabular-nums"] },
   price: { fontFamily: fonts.display, fontSize: 21, lineHeight: 24, letterSpacing: -0.4, marginTop: "auto", paddingTop: 8 },
 
-  actions: { flexDirection: "row", gap: 10 },
-  action: { flex: 1, paddingHorizontal: 8 },
 });

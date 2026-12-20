@@ -1,7 +1,7 @@
 /**
  * Events in Lagos (Timi, 5 Dec 2026): what the Events screen and the card on Ride home show. The list is the
- * server's one list (GET /events, `all`): hand-checked events kept true by the events worker. Wheelers sells no
- * ticket; Get ticket opens the organiser's own page. Nothing here touches the phone or the network, so it is tested
+ * server's one list (GET /events, `all`): hand-checked events kept true by the events worker. The card's one button
+ * is Book a ride; ticketUrl is only the event's name on the server, never opened. Nothing here touches the phone or the network, so it is tested
  * as it is (__tests__/events.test.mjs).
  */
 export type EventKind = "party" | "conference";
