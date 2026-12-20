@@ -2890,3 +2890,51 @@ export async function getOwnMove(input: { accessToken: string; id: string }): Pr
 export async function getOwnUsdcRate(input: { accessToken: string }): Promise<UsdcRate> {
   return getJson("/wallet/own/rate", { accessToken: input.accessToken, fallbackError: "Could not load the USDC rate." });
 }
+
+/* ── Crypto identity check (Prembly, 21 Dec 2026) ─────────────────────────
+ * A rider verifies before a crypto wallet is made: details, BVN and consent
+ * here, then Prembly's selfie page in the in-app browser. The server sends
+ * the BVN to Prembly itself and asks Prembly for the result; the app only
+ * asks the server how it stands. */
+
+export type CryptoKycState = "NONE" | "PENDING" | "REVIEW" | "VERIFIED" | "FAILED" | "REJECTED";
+
+export type CryptoKycStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      status: CryptoKycState;
+      tier: number;
+      dailyLimitNgn: number;
+      attemptsLeft: number;
+      /** Why it failed or was rejected, written for the rider. */
+      reason: string | null;
+      verifiedAt: string | null;
+      /** The name from the profile (or the one used last time): editable on Details. */
+      prefill: { legalName: string };
+      /** No email on the account: the check needs one, so it is added first. */
+      needsEmail: boolean;
+    };
+
+export interface CryptoKycDetails {
+  legalName: string;
+  /** DD/MM/YYYY. */
+  dob: string;
+  address: string;
+  state: string;
+  bvn: string;
+  consent: true;
+}
+
+export async function getCryptoKyc(input: { accessToken: string }): Promise<CryptoKycStatus> {
+  return getJson("/crypto-kyc", { accessToken: input.accessToken, fallbackError: "Could not load your verification." });
+}
+
+export async function startCryptoKyc(input: { accessToken: string; details: CryptoKycDetails }): Promise<{ sessionUrl: string; doneUrl: string; status: CryptoKycState }> {
+  return postJson("/crypto-kyc/start", input.details, { accessToken: input.accessToken, fallbackError: "We couldn't start the check right now. Try again in a few minutes." });
+}
+
+/** Asks the server to look the check up again now (after the rider is back from Prembly's page). */
+export async function refreshCryptoKyc(input: { accessToken: string }): Promise<CryptoKycStatus> {
+  return postJson("/crypto-kyc/refresh", {}, { accessToken: input.accessToken, fallbackError: "Could not check your verification." });
+}

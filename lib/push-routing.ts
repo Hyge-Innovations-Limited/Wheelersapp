@@ -20,6 +20,8 @@ export type PushRouteDeps = {
 /* ── rider ride news: the ride's own screen ───────────────────────────────
  * The probe is registered by a component inside the ride session (it knows
  * the live ride and the screen showing). Without one, Home restores it. */
+export const CRYPTO_KYC_PUSH_TYPES = ['crypto_kyc_verified', 'crypto_kyc_failed', 'crypto_kyc_rejected'];
+
 export const RIDER_RIDE_PUSH_TYPES = [
   'ride:offer',
   'ride:scheduled_started',
@@ -207,6 +209,11 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
   // A rider's ride news opens that ride's own screen, wherever the rider is.
   if (!isDriverApp && typeof data?.type === 'string' && RIDER_RIDE_PUSH_TYPES.includes(data.type)) {
     void routeRiderRide(data.type, typeof data.rideId === 'string' ? data.rideId : undefined, navigate);
+    return;
+  }
+  // The crypto identity check (21 Dec 2026): verified, failed or rejected: that screen says which and what next.
+  if (!isDriverApp && typeof data?.type === 'string' && CRYPTO_KYC_PUSH_TYPES.includes(data.type)) {
+    navigate('/crypto-verify');
     return;
   }
   // A driver can take their ended search: Home, where the card is.

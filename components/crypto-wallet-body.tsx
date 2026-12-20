@@ -7,6 +7,8 @@ import { ActionCircle, MoveRow, NetworkPill, OwnCoinDot, TokenRow, usePhoneWords
 import { RButton, RCard, RPill, RText, rider } from "@/components/rider/kit";
 import { nairaText } from "@/components/stellar-wallet-bits";
 import { useAuth } from "@/lib/auth";
+import { useCryptoKyc } from "@/lib/crypto-kyc";
+import { cryptoGate } from "@/lib/crypto-kyc-rules";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
 import { dollars } from "@/lib/own-wallet/amounts";
@@ -28,6 +30,7 @@ export function CryptoWalletBody() {
   const { getAccessToken } = useAuth();
   const query = useOwnWallet();
   const me = query.data;
+  const kyc = useCryptoKyc();
   const { phone, reloadPhone } = usePhoneWords();
   const rate = useUsdcRate();
   const [busy, setBusy] = useState(false);
@@ -37,16 +40,48 @@ export function CryptoWalletBody() {
 
   // Back from creating, importing or sending: read both again.
   const refresh = query.refresh;
+  const refreshKyc = kyc.refresh;
   useFocusEffect(
     useCallback(() => {
       void reloadPhone();
       void refresh();
-    }, [refresh, reloadPhone]),
+      void refreshKyc();
+    }, [refresh, refreshKyc, reloadPhone]),
   );
 
   if (query.loading && !me) return <ActivityIndicator color={colors.orange} style={styles.loading} />;
   if (!me?.enabled) return null;
   const wallet = me.wallet;
+
+  // Before a wallet: the identity check first, when it is on (Timi, 20 Dec 2026). A wallet already made is never locked.
+  // Not readable (an older server, no signal): Create as before; the server still asks for the check if it is on.
+  const gate = cryptoGate(kyc.data ?? (kyc.error ? { enabled: false } : null), Boolean(wallet));
+  if (!wallet && gate === "loading") return <ActivityIndicator color={colors.orange} style={styles.loading} />;
+  if (!wallet && gate !== "create") {
+    const k = kyc.data?.enabled ? kyc.data : null;
+    const verify = () => router.push("/crypto-verify" as Href);
+    return (
+      <View style={styles.body}>
+        <RCard style={styles.hero} tone="ink">
+          <Ionicons color={colors.orange} name={gate === "checking" ? "time-outline" : gate === "verify" ? "shield-checkmark-outline" : "alert-circle-outline"} size={34} />
+          <RText color={colors.cream} variant="heading">
+            {gate === "verify" ? "Verify to use crypto" : gate === "checking" ? "Verifying your details" : "We couldn't verify you"}
+          </RText>
+          <RText color={colors.onInkMuted} variant="small">
+            {gate === "verify"
+              ? "Takes about 2 minutes. Have your BVN ready."
+              : gate === "checking"
+                ? "This usually takes under 5 minutes. We'll notify you when it's done."
+                : k?.reason ?? "Your details could not be confirmed."}
+          </RText>
+          {gate === "verify" ? <RButton onPress={verify} title="Verify now" /> : null}
+          {gate === "checking" ? <RButton onPress={verify} title="See progress" variant="onInk" /> : null}
+          {gate === "failed" ? <RButton disabled={!k?.attemptsLeft} onPress={verify} title={k?.attemptsLeft ? "Try again" : "Try again tomorrow"} /> : null}
+        </RCard>
+        {gate === "verify" ? <RText color={colors.muted} variant="small">Once you&apos;re verified, you can create your crypto wallet.</RText> : null}
+      </View>
+    );
+  }
 
   if (!wallet) {
     return (

@@ -1,10 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { WordsGrid } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RInput, RScreen, RText, rider } from "@/components/rider/kit";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import { newWords, tidyWords, wordsToCheck } from "@/lib/own-wallet/keys";
@@ -35,6 +36,11 @@ export default function CryptoCreateScreen() {
 
   const fail = (e: unknown) => {
     if (e instanceof WalletLocked && e.reason === "cancelled") return;
+    // The identity check is on and not passed yet: verify first (the words stay on this phone).
+    if (e instanceof ApiError && e.code === "VERIFY_FIRST") {
+      router.replace("/crypto-verify" as Href);
+      return;
+    }
     setError(toUserMessage(e));
   };
 

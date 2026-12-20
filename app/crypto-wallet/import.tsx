@@ -1,8 +1,9 @@
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { RBack, RButton, RInput, RScreen, RText, rider } from "@/components/rider/kit";
+import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import { tidyWords, wordsOk } from "@/lib/own-wallet/keys";
@@ -35,7 +36,9 @@ export default function CryptoImportScreen() {
       await registerAddresses(accessToken, keys);
       router.back();
     } catch (e) {
-      if (!(e instanceof WalletLocked && e.reason === "cancelled")) setError(toUserMessage(e));
+      // The identity check is on and not passed yet: verify first.
+      if (e instanceof ApiError && e.code === "VERIFY_FIRST") router.replace("/crypto-verify" as Href);
+      else if (!(e instanceof WalletLocked && e.reason === "cancelled")) setError(toUserMessage(e));
     } finally {
       setBusy(false);
     }
