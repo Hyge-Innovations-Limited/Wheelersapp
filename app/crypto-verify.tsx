@@ -263,7 +263,7 @@ export default function CryptoVerifyScreen() {
           <Ionicons color={consent ? colors.orange : colors.muted} name={consent ? "checkbox" : "square-outline"} size={24} />
           <RText style={styles.flex} variant="small">I agree to Wheelers verifying my BVN and selfie through our partner, Prembly.</RText>
         </Pressable>
-        <RLink onPress={() => router.push({ pathname: "/legal", params: { doc: "privacy" } } as never)} title="Terms" />
+        <RLink onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } } as never)} title="Terms" />
         {error ? <RText color={colors.danger} variant="small">{error}</RText> : null}
         <RButton disabled={!bvnOk(bvn) || !consent} loading={busy} onPress={() => void start()} title="Continue" />
         <RText color={colors.muted} style={styles.center} variant="small">Next, a quick selfie on Prembly&apos;s secure page.</RText>
