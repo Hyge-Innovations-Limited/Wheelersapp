@@ -9,6 +9,7 @@ import { RBack, RButton, RCard, RScreen, RText, rider } from "@/components/rider
 import { useCopy } from "@/components/stellar-bits";
 import type { OwnChain, OwnCoin } from "@/lib/api";
 import { CHAIN_NAME, dollars } from "@/lib/own-wallet/amounts";
+import { useNairaDeposit } from "@/lib/naira-deposit";
 import { useOwnWallet } from "@/lib/own-wallet/wallet";
 
 const { colors } = rider;
@@ -33,6 +34,9 @@ function notes(chain: OwnChain, started: boolean, min: number, usdcOn: boolean |
  * (its own logo and the coins it takes), then only that address and QR.
  * Opened for one network (a coin that lives on one, or a network picked on
  * the wallet): straight to it.
+ *
+ * With naira deposits on (Timi, 21 Dec 2026), two boxes come first: Naira
+ * (bank transfer, becomes USDC) and Crypto (the networks above). Off: as before.
  */
 export default function CryptoReceiveScreen() {
   const router = useRouter();
@@ -41,13 +45,16 @@ export default function CryptoReceiveScreen() {
   const asked = useLocalSearchParams<{ chain?: string }>().chain;
   const fixed = isChain(asked) ? asked : null;
   const [picked, setPicked] = useState<OwnChain | null>(null);
+  const [crypto, setCrypto] = useState(false);
+  const nairaOn = useNairaDeposit().data?.enabled === true;
   const chain = fixed ?? picked;
   const { copied, copy } = useCopy();
   const row = chain ? wallet?.chains.find((c) => c.chain === chain) : undefined;
   const address = row?.address ?? "";
 
-  // Back from an address picked here goes to the networks; otherwise out.
-  const back = () => (picked && !fixed ? setPicked(null) : router.back());
+  // Back from an address picked here goes to the networks, then the two boxes; otherwise out.
+  const back = () => (picked && !fixed ? setPicked(null) : crypto && !fixed ? setCrypto(false) : router.back());
+  const choosing = nairaOn && !fixed && !crypto;
 
   return (
     <RScreen contentStyle={styles.container} scroll>
@@ -58,6 +65,29 @@ export default function CryptoReceiveScreen() {
 
       {!wallet || !me?.enabled ? (
         <RText color={colors.muted}>Your wallet is not ready yet.</RText>
+      ) : choosing ? (
+        <View style={styles.boxes}>
+          <Pressable
+            accessibilityHint="Pay naira by bank transfer and get USDC"
+            accessibilityRole="button"
+            onPress={() => router.push("/crypto-wallet/naira" as never)}
+            style={({ pressed }) => [styles.box, pressed ? styles.pressed : null]}
+          >
+            <View style={styles.boxIcon}><Ionicons color={colors.orange} name="business-outline" size={24} /></View>
+            <RText variant="bodyBold">Naira</RText>
+            <RText color={colors.muted} variant="small">Bank transfer</RText>
+          </Pressable>
+          <Pressable
+            accessibilityHint="Get crypto from another wallet"
+            accessibilityRole="button"
+            onPress={() => setCrypto(true)}
+            style={({ pressed }) => [styles.box, pressed ? styles.pressed : null]}
+          >
+            <View style={styles.boxIcon}><Ionicons color={colors.orange} name="wallet-outline" size={24} /></View>
+            <RText variant="bodyBold">Crypto</RText>
+            <RText color={colors.muted} variant="small">From another wallet</RText>
+          </Pressable>
+        </View>
       ) : !chain ? (
         <>
           <RText color={colors.muted} variant="bodyBold">Choose a network</RText>
@@ -137,6 +167,9 @@ const styles = StyleSheet.create({
   netLine: { borderBottomWidth: 1, borderBottomColor: colors.line },
   coins: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
   pressed: { opacity: 0.72 },
+  boxes: { flexDirection: "row", gap: 12 },
+  box: { flex: 1, minWidth: 0, gap: 4, backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.line, padding: 16, minHeight: 132 },
+  boxIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.orangeSoft, alignItems: "center", justifyContent: "center", marginBottom: 8 },
   card: { alignItems: "center", gap: 14, paddingVertical: 22 },
   qrBox: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 6, borderWidth: 1, borderColor: colors.line },
   takes: { flexDirection: "row", alignItems: "center", gap: 6 },

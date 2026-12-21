@@ -2940,3 +2940,53 @@ export async function startCryptoKyc(input: { accessToken: string; details: Cryp
 export async function refreshCryptoKyc(input: { accessToken: string }): Promise<CryptoKycStatus> {
   return postJson("/crypto-kyc/refresh", {}, { accessToken: input.accessToken, fallbackError: "Could not check your verification." });
 }
+
+/** Naira → crypto through Linq (21 Dec 2026): the Naira box on Receive. USDC on Stellar only. */
+export type NairaStep = "verify" | "email" | "nin" | "wallet" | "usdc" | "ready";
+export type NairaOrderStep = "pay" | "received" | "sending" | "done" | "expired" | "failed" | "refunding" | "refunded";
+export type NairaOrder = {
+  id: string;
+  coin: "USDC";
+  chain: "stellar";
+  amountUsdc: number;
+  amountNgn: number;
+  feeNgn: number;
+  rate: number;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  expiresAt: string;
+  step: NairaOrderStep;
+  createdAt: string;
+};
+export type NairaStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      step: NairaStep;
+      coin: "USDC";
+      chain: "stellar";
+      /** NGN per USDC, Linq's live buying rate (null when it could not be read). */
+      rate: number | null;
+      feeNgn: number;
+      minUsdc: number;
+      dailyLimitNgn: number;
+      leftTodayNgn: number;
+      order: NairaOrder | null;
+    };
+
+export async function getNairaDeposit(input: { accessToken: string }): Promise<NairaStatus> {
+  return getJson("/wallet/own/naira", { accessToken: input.accessToken, fallbackError: "Could not load naira deposits." });
+}
+
+export async function confirmNairaNin(input: { accessToken: string; nin: string }): Promise<NairaStatus> {
+  return postJson("/wallet/own/naira/nin", { nin: input.nin }, { accessToken: input.accessToken, fallbackError: "Could not confirm your NIN." });
+}
+
+export async function createNairaOrder(input: { accessToken: string; amountUsdc: number }): Promise<NairaOrder> {
+  return postJson("/wallet/own/naira/order", { amountUsdc: input.amountUsdc }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
+}
+
+export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {
+  return getJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not load the deposit." });
+}
