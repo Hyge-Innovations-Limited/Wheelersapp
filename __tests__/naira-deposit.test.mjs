@@ -65,7 +65,6 @@ test('audit: Continue asks for Face ID and sends this phone\'s own address; a sw
   assert.match(src, /unlock\(userId, "Confirm your wallet"\)/);
   assert.match(src, /createNairaOrder\(\{ accessToken, coin, amountNgn: ngn, walletAddress: keys\.stellar\.address \}\)/);
   assert.match(src, /orderNairaQuote\(\{ accessToken, quoteId: quote\.quoteId, walletAddress: keys\.stellar\.address \}\)/);
-  assert.match(src, /To your wallet \{shortAddress\(ownStellar\)\}/);
   assert.match(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code: 'WALLET_MISMATCH' })), /isn't the one on your account/);
   assert.match(r.walletUnlockText('none'), /screen lock/);
   assert.match(r.walletUnlockText('missing'), /Update Wheelers/);
@@ -99,8 +98,8 @@ test('naira screen: coin picker, naira in, one Face ID switches USDC on and make
   assert.doesNotMatch(src, /payment partner/i, 'no partner talk');
   assert.match(src, /enableStellarUsdcWith\(accessToken, keys, "main"\)/, 'the same keys switch USDC on');
   assert.equal((src.match(/unlock\(userId/g) || []).length, 1, 'one Face ID');
-  assert.match(src, /accessibilityRole="radio"/);
-  assert.match(src, /"Account number", spaced, shown\.accountNumber/);
+  assert.match(src, /To \{coin\} · Stellar/, 'the coin pill switches USDC and XLM');
+  assert.match(src, /field\("Account number", shown\.accountNumber, "account"\)/);
   assert.equal(r.coinsFor(10_000, 463.85, 50), 21.45);
   assert.equal(r.coinsFor(15_511.5, 1546.15, 50), 10, 'never a cent short from float error');
   assert.deepEqual(r.orderStepText('done', 'XLM'), { title: 'XLM added', sub: "It's in your Stellar wallet." });
@@ -149,10 +148,11 @@ test('v2: the held price, which screen an order shows, and what the rider gets',
 test('v2 screen: one price with every fee in and a held-price clock; keys only in memory; the finish steps are only what the server names', () => {
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
   assert.match(src, /All fees included/);
-  assert.match(src, /Price held \$\{clock\(left\)\}/);
+  assert.match(src, /All fees included · price held/);
   assert.match(src, /Keep Wheelers open for a moment\./);
-  assert.match(src, /<RButton onPress=\{leave\} title="Continue" \/>/, 'Continue leaves; no waiting on the transfer');
-  assert.doesNotMatch(src, /Rate<|"Fee"|margin|buffer/i, 'one price, no fee list');
+  assert.match(src, /onPress=\{\(\) => setSentFor\(shown\.id\)\} title="I've sent it"/);
+  assert.match(src, /<RButton onPress=\{leave\} title="Got it" variant="dark" \/>/, 'Got it leaves; no waiting on the transfer');
+  assert.doesNotMatch(src, />Fee<|"Fee"|margin|buffer/i, 'one price, no fee list');
   assert.match(src, /useEffect\(\(\) => \(\) => \{ keysRef\.current = null; \}, \[\]\)/, 'keys leave memory with the screen');
   const fin = readFileSync(join(projectRoot, 'lib/naira-finish.ts'), 'utf8');
   assert.match(fin, /to: plan\.to/, 'pays only where the server says');
@@ -173,8 +173,8 @@ test('exact naira and a smooth price: kobo kept, what you get at once, a pulse w
   assert.equal(r.getFor(10000, null), 0);
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
   assert.doesNotMatch(src, /whole\(shown\.amountNgn\)|naira\(shown\.amountNgn\)/, 'never a rounded transfer amount');
-  assert.match(src, /Transfer \{ngnExact\(shown\.amountNgn\)\}/);
-  assert.match(src, /<Shimmer height=\{24\} width=\{112\} \/>/);
+  assert.match(src, /styles\.exactAmount\}>\{ngnExact\(shown\.amountNgn\)\}/);
+  assert.match(src, /<Shimmer height=\{18\} width=\{96\} \/>/);
   assert.match(src, /Getting your price…/);
   assert.match(src, /isReduceMotionEnabled/);
   assert.match(src, /held\.key === key/, 'a held price counts only for what is on screen');
@@ -204,4 +204,21 @@ test('deposit states in Activity: yellow while it moves, green once in, red when
   const ring = readFileSync(join(projectRoot, 'components/naira-activity.tsx'), 'utf8');
   assert.match(ring, /isReduceMotionEnabled/);
   assert.match(ring, /borderTopColor: "transparent"/, 'an open ring that turns');
+});
+
+// Timi, 21 Dec 2026 (Onboard as the pattern, our colours): our own keypad, Make a transfer, Transfer sent with the ₦500 invite.
+test('add money, make a transfer, transfer sent: the structure', () => {
+  const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
+  assert.match(src, /function Keypad/);
+  assert.doesNotMatch(src, /<TextInput/, 'no phone keyboard on Add money');
+  assert.match(src, /centeredHeader\("Add money"\)/);
+  assert.match(src, /centeredHeader\("Make a transfer"\)/);
+  assert.match(src, /Send this exact amount/);
+  assert.match(src, /TRANSFER SENT/);
+  assert.match(src, /referral\.data\?\.rewardsOn/, 'the invite card only when rewards are on');
+  assert.match(src, /\/rider-referral/);
+  assert.match(src, /key: "referral\.summary"/, 'the Invite screen\'s own cache');
+  assert.doesNotMatch(src, /payment partner|Linq/i);
+  const home = readFileSync(join(projectRoot, 'components/crypto-wallet-body.tsx'), 'utf8');
+  assert.match(home, /o\.step !== "pay" && o\.step !== "expired"/, 'a tap alone never shows in Activity');
 });

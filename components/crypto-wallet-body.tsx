@@ -38,7 +38,8 @@ export function CryptoWalletBody() {
   // A naira deposit delivered with steps left for this phone (a new wallet's swap): shown until it is finished.
   const nairaQuery = useNairaDeposit();
   const finishing = nairaQuery.data?.enabled ? nairaQuery.data.finishing ?? null : null;
-  const deposits = nairaQuery.data?.enabled ? nairaQuery.data.recent ?? [] : [];
+  // Only once the money has really arrived (older servers also list unpaid ones): nothing to show for a tap alone.
+  const deposits = (nairaQuery.data?.enabled ? nairaQuery.data.recent ?? [] : []).filter((o) => o.step !== "pay" && o.step !== "expired");
   const [nowMs, setNowMs] = useState(Date.now());
   const moving = anyMoving(deposits, nowMs);
   const [busy, setBusy] = useState(false);
