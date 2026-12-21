@@ -11,6 +11,7 @@ import { useCryptoKyc } from "@/lib/crypto-kyc";
 import { cryptoGate, notPassedText } from "@/lib/crypto-kyc-rules";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
+import { nairaGets, useNairaDeposit } from "@/lib/naira-deposit";
 import { dollars } from "@/lib/own-wallet/amounts";
 import { assetsOf, movesFor, totalNgn, type NetworkFilter } from "@/lib/own-wallet/assets";
 import { WalletLocked } from "@/lib/own-wallet/vault";
@@ -33,6 +34,9 @@ export function CryptoWalletBody() {
   const kyc = useCryptoKyc();
   const { phone, reloadPhone } = usePhoneWords();
   const rate = useUsdcRate();
+  // A naira deposit delivered with steps left for this phone (a new wallet's swap): shown until it is finished.
+  const nairaQuery = useNairaDeposit();
+  const finishing = nairaQuery.data?.enabled ? nairaQuery.data.finishing ?? null : null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<NetworkFilter>("all");
@@ -41,12 +45,14 @@ export function CryptoWalletBody() {
   // Back from creating, importing or sending: read both again.
   const refresh = query.refresh;
   const refreshKyc = kyc.refresh;
+  const refreshNaira = nairaQuery.refresh;
   useFocusEffect(
     useCallback(() => {
       void reloadPhone();
       void refresh();
       void refreshKyc();
-    }, [refresh, refreshKyc, reloadPhone]),
+      void refreshNaira?.();
+    }, [refresh, refreshKyc, refreshNaira, reloadPhone]),
   );
 
   if (query.loading && !me) return <ActivityIndicator color={colors.orange} style={styles.loading} />;
@@ -176,6 +182,10 @@ export function CryptoWalletBody() {
         <Row icon="key-outline" onPress={() => open("/crypto-wallet/import")} strong sub="To send from this phone" title="Enter your 12 words" />
       ) : phone && !phone.backedUp ? (
         <Row icon="create-outline" onPress={() => open("/crypto-wallet/create?check=1")} strong sub="Sending opens after this" title="Write down your 12 words" />
+      ) : null}
+
+      {finishing ? (
+        <Row icon="arrow-down-circle-outline" onPress={() => open("/crypto-wallet/naira")} strong sub="One more tap with Face ID" title={`Finish adding your ${nairaGets(finishing).coin}`} />
       ) : null}
 
       {needsUsdc && (filter === "all" || filter === "stellar") ? (

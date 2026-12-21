@@ -64,7 +64,8 @@ test('audit: Continue asks for Face ID and sends this phone\'s own address; a sw
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
   assert.match(src, /unlock\(userId, "Confirm your wallet"\)/);
   assert.match(src, /createNairaOrder\(\{ accessToken, coin, amountNgn: ngn, walletAddress: keys\.stellar\.address \}\)/);
-  assert.match(src, /"To your wallet"/);
+  assert.match(src, /orderNairaQuote\(\{ accessToken, quoteId: quote\.quoteId, walletAddress: keys\.stellar\.address \}\)/);
+  assert.match(src, /To your wallet \{shortAddress\(ownStellar\)\}/);
   assert.match(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code: 'WALLET_MISMATCH' })), /isn't the one on your account/);
   assert.match(r.walletUnlockText('none'), /screen lock/);
   assert.match(r.walletUnlockText('missing'), /Update Wheelers/);
@@ -99,7 +100,7 @@ test('naira screen: coin picker, naira in, one Face ID switches USDC on and make
   assert.match(src, /enableStellarUsdcWith\(accessToken, keys, "main"\)/, 'the same keys switch USDC on');
   assert.equal((src.match(/unlock\(userId/g) || []).length, 1, 'one Face ID');
   assert.match(src, /accessibilityRole="radio"/);
-  assert.match(src, /"Account number", shown\.accountNumber/);
+  assert.match(src, /"Account number", spaced, shown\.accountNumber/);
   assert.equal(r.coinsFor(10_000, 463.85, 50), 21.45);
   assert.equal(r.coinsFor(15_511.5, 1546.15, 50), 10, 'never a cent short from float error');
   assert.deepEqual(r.orderStepText('done', 'XLM'), { title: 'XLM added', sub: "It's in your Stellar wallet." });
@@ -119,4 +120,44 @@ test('Verify takes the NIN with the BVN, so adding naira never asks for it', () 
   assert.equal(k.ninDigitsOk('12345678901'), true);
   assert.equal(k.ninDigitsOk('1234567890'), false);
   assert.match(k.kycErrorText(Object.assign(new Error('x'), { status: 422, code: 'NIN_OTHER_NAME' })), /isn't in your name/);
+});
+
+// Timi, 21 Dec 2026 (v2): one all-in price held a minute; transfer; adding; done. A new wallet's XLM is swapped here.
+test('v2: the held price, which screen an order shows, and what the rider gets', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  assert.equal(r.holdLeft('2026-12-21T12:00:48Z', now), 48);
+  assert.equal(r.holdLeft('2026-12-21T11:59:00Z', now), 0);
+  assert.equal(r.holdLeft('not a date', now), 0);
+  assert.equal(r.clock(48), '0:48');
+  assert.equal(r.clock(29 * 60 + 41), '29:41');
+  const at = (step, finishState, expiresAt = '2026-12-21T12:30:00Z') => r.nairaPhase({ step, finishState, expiresAt }, now);
+  assert.equal(at('pay'), 'pay');
+  assert.equal(at('pay', 'NONE', '2026-12-21T11:00:00Z'), 'ended', 'unpaid past its time');
+  assert.equal(at('received'), 'adding');
+  assert.equal(at('sending'), 'adding');
+  for (const f of ['NEEDED', 'SWAPPED', 'SHORT_SWAP']) assert.equal(at('done', f), 'adding', `${f}: this phone still has steps`);
+  for (const f of ['DONE', 'SHORT', 'NONE', undefined]) assert.equal(at('done', f), 'done', String(f));
+  for (const s of ['expired', 'failed', 'refunding', 'refunded']) assert.equal(at(s), 'ended');
+  assert.deepEqual(r.nairaGets({ coin: 'XLM', amountUsdc: 37.3, amountCoin: 37.3, getCoin: 'USDC', getAmount: 10 }), { coin: 'USDC', amount: 10 }, 'a new wallet: what was shown, not the XLM that opened it');
+  assert.deepEqual(r.nairaGets({ coin: 'USDC', amountUsdc: 6.43 }), { coin: 'USDC', amount: 6.43 }, 'older servers');
+  assert.equal(r.shortAddress('GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN'), 'GA5Z…KZVN');
+  for (const code of ['QUOTE_EXPIRED', 'RATE_CHANGED', 'FINISH_PENDING', 'FINISH_FAILED']) {
+    assert.notEqual(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code })), r.NAIRA_TRY_AGAIN, code);
+  }
+});
+
+test('v2 screen: one price with every fee in and a held-price clock; keys only in memory; the finish steps are only what the server names', () => {
+  const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
+  assert.match(src, /All fees included/);
+  assert.match(src, /Price held \{clock\(left\)\}/);
+  assert.match(src, /Keep Wheelers open for a moment\./);
+  assert.match(src, /I've sent it/);
+  assert.doesNotMatch(src, /Rate<|"Fee"|margin|buffer/i, 'one price, no fee list');
+  assert.match(src, /useEffect\(\(\) => \(\) => \{ keysRef\.current = null; \}, \[\]\)/, 'keys leave memory with the screen');
+  const fin = readFileSync(join(projectRoot, 'lib/naira-finish.ts'), 'utf8');
+  assert.match(fin, /to: plan\.to/, 'pays only where the server says');
+  assert.match(fin, /plan\.leastUnits \? BigInt\(plan\.leastUnits\)/, 'never less than shown unless the server says so');
+  assert.doesNotMatch(fin, /AsyncStorage|SecureStore|cache-store/);
+  const home = readFileSync(join(projectRoot, 'components/crypto-wallet-body.tsx'), 'utf8');
+  assert.match(home, /Finish adding your \$\{nairaGets\(finishing\)\.coin\}/);
 });

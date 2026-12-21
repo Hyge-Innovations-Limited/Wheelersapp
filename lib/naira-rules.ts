@@ -5,7 +5,7 @@
  * we know gets its line, anything else the generic one.
  */
 
-import type { NairaOrderStep } from "./api";
+import type { NairaOrder, NairaOrderStep } from "./api";
 
 export const NAIRA_TRY_AGAIN = "Something went wrong. Try again.";
 export const NAIRA_OFFLINE = "You're offline. Check your connection.";
@@ -29,6 +29,12 @@ const NAIRA_ERROR_TEXT: Record<string, string> = {
   UNAVAILABLE: "We couldn't reach our partner. Try again in a few minutes.",
   WALLET_MISMATCH: "This phone's wallet isn't the one on your account. Import your words on this phone first.",
   TOO_MANY: "Too many tries. Try again later.",
+  QUOTE_EXPIRED: "That price ran out. Here's a new one.",
+  RATE_CHANGED: "The price just changed. Check the new one.",
+  NOTHING_TO_FINISH: "This deposit is already finished.",
+  FINISH_STEP: "Something went wrong. Try again.",
+  FINISH_PENDING: "Still on its way. Try again in a moment.",
+  FINISH_FAILED: "That didn't go through. Try again.",
 };
 
 const OFFLINE = /network request failed|could not reach|failed to fetch|timed out|timeout|offline|internet/i;
@@ -92,3 +98,38 @@ export const ORDER_STEP_TEXT: Record<NairaOrderStep, { title: string; sub: strin
   refunding: { title: "Refunding your naira", sub: "It goes back to the account you paid from." },
   refunded: { title: "Naira refunded", sub: "It's back in the account you paid from." },
 };
+
+/** Quick amounts on the Add with naira screen. */
+export const NAIRA_CHIPS = [5_000, 10_000, 20_000, 50_000] as const;
+
+/** Seconds a held price has left (never below 0). */
+export function holdLeft(expiresAt: string, nowMs: number): number {
+  const ms = new Date(expiresAt).getTime() - nowMs;
+  return Number.isFinite(ms) && ms > 0 ? Math.ceil(ms / 1000) : 0;
+}
+
+/** m:ss */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+const FINISHING = new Set(["NEEDED", "SWAPPED", "SHORT_SWAP"]);
+
+/**
+ * Which screen an order shows: pay (the bank account, while its time runs), adding (Linq is sending, or this
+ * phone still has steps), done, or ended (expired, failed, refunds).
+ */
+export function nairaPhase(o: Pick<NairaOrder, "step" | "expiresAt" | "finishState">, nowMs: number): "pay" | "adding" | "done" | "ended" {
+  if (o.step === "pay") return holdLeft(o.expiresAt, nowMs) > 0 ? "pay" : "ended";
+  if (o.step === "received" || o.step === "sending") return "adding";
+  if (o.step === "done") return o.finishState && FINISHING.has(o.finishState) ? "adding" : "done";
+  return "ended";
+}
+
+/** What the rider gets, in the coin they picked (a new wallet's order is delivered as XLM and swapped). */
+export function nairaGets(o: Pick<NairaOrder, "coin" | "amountUsdc" | "amountCoin" | "getCoin" | "getAmount">): { coin: string; amount: number } {
+  return { coin: o.getCoin ?? o.coin, amount: o.getAmount ?? o.amountCoin ?? o.amountUsdc };
+}
+
+export const shortAddress = (a: string | null | undefined): string => (a && a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a ?? "");

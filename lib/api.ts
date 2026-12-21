@@ -2965,7 +2965,21 @@ export type NairaOrder = {
   walletAddress: string;
   step: NairaOrderStep;
   createdAt: string;
+  /** v2 (21 Dec 2026): what the rider was shown and gets (a new wallet: Linq sends XLM, the phone swaps it). */
+  route?: "PLAIN" | "DIRECT" | "OPEN";
+  getCoin?: NairaCoin;
+  getAmount?: number;
+  /** After Linq delivers: NEEDED/SWAPPED/SHORT_SWAP still has steps for the phone; DONE or SHORT finished. */
+  finishState?: "NONE" | "NEEDED" | "SWAPPED" | "SHORT_SWAP" | "DONE" | "SHORT";
+  /** The next thing this phone signs, worked out by the server from the chain; null: nothing. */
+  finish?: NairaFinishStep | null;
 };
+/** Amounts in stroops (7 places). */
+export type NairaFinishStep =
+  | { step: "enableUsdc" }
+  | { step: "swap"; sellUnits: string; leastUnits: string | null }
+  | { step: "pay"; coin: NairaCoin; units: string; to: string };
+export type NairaQuote = { quoteId: string; coin: NairaCoin; chain: "stellar"; get: number; payNgn: number; expiresAt: string; needsUsdc: boolean };
 export type NairaStatus =
   | { enabled: false }
   | {
@@ -2982,9 +2996,13 @@ export type NairaStatus =
       feeNgn: number;
       minUsdc: number;
       minNgn?: number | null;
+      /** v2 servers: prices come from POST quote (one all-in figure, held a minute). */
+      quote?: { minNgn: number | null; newWallet: boolean };
       dailyLimitNgn: number;
       leftTodayNgn: number;
       order: NairaOrder | null;
+      /** A delivered order whose last steps are still for this phone. */
+      finishing?: NairaOrder | null;
     };
 
 export async function getNairaDeposit(input: { accessToken: string }): Promise<NairaStatus> {
@@ -2998,6 +3016,21 @@ export async function confirmNairaNin(input: { accessToken: string; nin: string 
 /** Naira typed, the coin picked: the server works out the coins at Linq's rate and Linq gives the account. */
 export async function createNairaOrder(input: { accessToken: string; coin: NairaCoin; amountNgn: number; walletAddress: string }): Promise<NairaOrder> {
   return postJson("/wallet/own/naira/order", { coin: input.coin, amountNgn: input.amountNgn, walletAddress: input.walletAddress }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
+}
+
+/** One all-in price for the naira typed, held a minute (v2 servers). */
+export async function quoteNaira(input: { accessToken: string; coin: NairaCoin; amountNgn: number }): Promise<NairaQuote> {
+  return postJson("/wallet/own/naira/quote", { coin: input.coin, amountNgn: input.amountNgn }, { accessToken: input.accessToken, fallbackError: "Could not get a price." });
+}
+
+/** The held price becomes Linq's bank account; the address this phone's words make goes with it. */
+export async function orderNairaQuote(input: { accessToken: string; quoteId: string; walletAddress: string }): Promise<NairaOrder> {
+  return postJson("/wallet/own/naira/order", { quoteId: input.quoteId, walletAddress: input.walletAddress }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
+}
+
+/** This phone did a finishing step (its own send or swap); the server checks it and says what is next. */
+export async function finishNairaOrder(input: { accessToken: string; id: string; step: NairaFinishStep["step"]; moveId: string }): Promise<NairaOrder> {
+  return postJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}/finish`, { step: input.step, moveId: input.moveId }, { accessToken: input.accessToken, fallbackError: "Could not finish the deposit." });
 }
 
 export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {

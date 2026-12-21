@@ -1,67 +1,118 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { OwnCoinDot } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RInput, RScreen, RText, rider } from "@/components/rider/kit";
 import { useCopy } from "@/components/stellar-bits";
 import { naira } from "@/constants/rider-theme";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
-import { confirmNairaNin, createNairaOrder, getNairaOrder, type NairaCoin, type NairaOrder } from "@/lib/api";
+import { confirmNairaNin, createNairaOrder, getNairaOrder, orderNairaQuote, quoteNaira, type NairaCoin, type NairaOrder, type NairaQuote } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { coinsFor, keepNaira, nairaErrorText, ninOk, orderStepText, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { clock, coinsFor, holdLeft, keepNaira, NAIRA_CHIPS, nairaErrorText, nairaGets, nairaPhase, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { finishNaira } from "@/lib/naira-finish";
+import type { ChainKeys } from "@/lib/own-wallet/keys";
 import { unlock, WalletLocked } from "@/lib/own-wallet/vault";
-import { enableStellarUsdcWith, signedIn } from "@/lib/own-wallet/wallet";
+import { enableStellarUsdcWith, signedIn, useOwnWallet } from "@/lib/own-wallet/wallet";
 
 const { colors, fonts } = rider;
 const coins = (n: number, coin: string) => `${n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${coin}`;
-const LIVE = new Set(["pay", "received", "sending", "refunding"]);
-const COIN_NAME: Record<NairaCoin, string> = { USDC: "US dollar coin", XLM: "Stellar lumens" };
+const whole = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 const USDC_SWITCH_FAILED = "USDC couldn't be switched on: it needs 0.5 XLM free in your wallet. Pick XLM, or add a little XLM first.";
-
-function left(expiresAt: string, nowMs: number): string | null {
-  const ms = new Date(expiresAt).getTime() - nowMs;
-  if (!(ms > 0)) return null;
-  const m = Math.floor(ms / 60_000);
-  const s = Math.floor((ms % 60_000) / 1000);
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
+const HOLD_S = 60;
 
 /**
- * Receive → Naira (Timi, 21 Dec 2026): pick what the naira becomes (USDC or XLM, on Stellar: all our partner
- * delivers), type the naira, tap Continue, and the bank account to pay shows. One Face ID: it proves the wallet is
- * this phone's and, for USDC, switches USDC on first when it is off. The NIN is taken once in Verify, never here
- * (the NIN box below is only for riders verified before that). Wheelers never holds the naira or the coins.
+ * Add with naira (Timi, 21 Dec 2026; design canvas "Add with naira"). Type the naira, see what you get and one
+ * price with every fee in, held a minute; Face ID once; transfer to the account shown; the coins land. A new wallet
+ * gets XLM that opens it and this phone swaps it to what was shown (finish steps, with the keys from that Face ID
+ * while the screen is open). Wheelers never holds the naira or the coins.
  */
 export default function NairaDepositScreen() {
   const router = useRouter();
   const { getAccessToken } = useAuth();
   const query = useNairaDeposit();
+  const own = useOwnWallet();
   const s = query.data?.enabled ? query.data : null;
+  const v2 = Boolean(s?.quote);
   const [nin, setNin] = useState("");
   const [coin, setCoin] = useState<NairaCoin>("USDC");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState("10000");
+  const [quote, setQuote] = useState<NairaQuote | null>(null);
+  const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<NairaOrder | null>(null);
-  // An unpaid order past its time stays open on the server until Linq says expired; once the rider moves on, don't show it again.
+  const [sent, setSent] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
+  const keysRef = useRef<ChainKeys | null>(null);
+  const quoteSeq = useRef(0);
   const { copied, copy } = useCopy();
 
-  const shown = order ?? (s?.order && s.order.id !== dismissed ? s.order : null);
+  const shown = order ?? (s?.order && s.order.id !== dismissed ? s.order : null) ?? (s?.finishing && s.finishing.id !== dismissed ? s.finishing : null);
+  const phase = shown ? nairaPhase(shown, nowMs) : null;
+  const ownStellar = own.data?.enabled ? own.data.wallet?.chains.find((c) => c.chain === "stellar")?.address ?? null : null;
   const token = async () => {
     const t = await getAccessTokenWithRetry(getAccessToken);
     if (!t) throw new Error("Please sign in again.");
     return t;
   };
+  // Keys leave memory with the screen.
+  useEffect(() => () => { keysRef.current = null; }, []);
 
-  // The clock and the order: every second for the countdown, every 10 s ask how it stands.
+  const ngn = Number(amount.replace(/[^\d.]/g, ""));
+  const choices = s ? s.coins ?? [{ coin: "USDC" as const, chain: "stellar" as const, rate: s.rate }] : [];
+  const rate = choices.find((x) => x.coin === coin)?.rate ?? null;
+  const minNgn = s ? (v2 ? s.quote?.minNgn ?? null : s.minNgn ?? null) : null;
+  const tooLow = ngn > 0 && minNgn !== null && ngn < minNgn;
+  const tooHigh = s ? (quote ? quote.payNgn : ngn) > s.leftTodayNgn : false;
+  const usdcOff = s ? s.step === "usdc" || s.stellar?.usdcOn === false : false;
+  const left = quote ? holdLeft(quote.expiresAt, nowMs) : 0;
+
+  // One clock for the held price, the transfer time and the polling.
   useEffect(() => {
-    if (!shown || !LIVE.has(shown.step)) return;
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+
+  // A price for what is typed: asked half a second after typing stops, and again when the held one runs out.
+  const askQuote = async () => {
+    if (!v2 || !s || s.step !== "ready" || !(ngn > 0) || tooLow || !rate) {
+      setQuote(null);
+      return;
+    }
+    const seq = ++quoteSeq.current;
+    setQuoting(true);
+    try {
+      const q = await quoteNaira({ accessToken: await token(), coin, amountNgn: ngn });
+      if (seq === quoteSeq.current) setQuote(q);
+    } catch (e) {
+      if (seq === quoteSeq.current) {
+        setQuote(null);
+        setError(nairaErrorText(e));
+      }
+    } finally {
+      if (seq === quoteSeq.current) setQuoting(false);
+    }
+  };
+  useEffect(() => {
+    if (shown) return;
+    setQuote(null);
+    const t = setTimeout(() => void askQuote(), 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coin, ngn, v2, s?.step, Boolean(shown)]);
+  useEffect(() => {
+    if (quote && left === 0 && !busy && !shown) void askQuote();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [left === 0]);
+
+  // An open order: ask how it stands every 10 s.
+  useEffect(() => {
+    if (!shown || phase === "done" || phase === "ended") return;
     const look = setInterval(() => {
       void (async () => {
         try {
@@ -71,12 +122,40 @@ export default function NairaDepositScreen() {
         }
       })();
     }, 10_000);
-    return () => {
-      clearInterval(tick);
-      clearInterval(look);
-    };
+    return () => clearInterval(look);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown?.id, shown?.step]);
+  }, [shown?.id, phase]);
+
+  // Delivered with steps left for this phone: run them with the keys from Continue (no second Face ID).
+  const runFinish = async (o: NairaOrder, keys: ChainKeys) => {
+    if (finishing) return;
+    setFinishing(true);
+    setError(null);
+    try {
+      setOrder(await finishNaira(await token(), keys, o));
+      void query.refresh?.();
+    } catch (e) {
+      setError(nairaErrorText(e));
+    } finally {
+      setFinishing(false);
+    }
+  };
+  useEffect(() => {
+    if (shown?.finish && keysRef.current && !finishing && !error) void runFinish(shown, keysRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown?.id, shown?.finish?.step, shown?.finishState]);
+
+  const openKeys = async (): Promise<{ accessToken: string; keys: ChainKeys } | null> => {
+    const { accessToken, userId } = await signedIn(getAccessToken);
+    try {
+      const keys = await unlock(userId, "Confirm your wallet");
+      keysRef.current = keys;
+      return { accessToken, keys };
+    } catch (e) {
+      if (!(e instanceof WalletLocked && e.reason === "cancelled")) setError(walletUnlockText(e instanceof WalletLocked ? e.reason : null));
+      return null;
+    }
+  };
 
   const sendNin = async () => {
     setBusy(true);
@@ -91,36 +170,17 @@ export default function NairaDepositScreen() {
     }
   };
 
-  const choices = s ? s.coins ?? [{ coin: "USDC" as const, chain: "stellar" as const, rate: s.rate }] : [];
-  const rateOf = (c: NairaCoin) => choices.find((x) => x.coin === c)?.rate ?? null;
-  const rate = rateOf(coin);
-  const ngn = Number(amount.replace(/[^\d.]/g, ""));
-  const get = s ? coinsFor(ngn, rate, s.feeNgn) : 0;
-  const minNgn = s?.minNgn ?? null;
-  const tooLow = s ? ngn > 0 && (get <= 0 || (minNgn !== null && ngn < minNgn)) : false;
-  const tooHigh = s ? ngn > s.leftTodayNgn : false;
-  // USDC off: an older server says so as a step; a newer one in `stellar`.
-  const usdcOff = s ? s.step === "usdc" || s.stellar?.usdcOn === false : false;
-
-  // Face ID once: the address this phone's own words make goes with the order (the server refuses any other), and
-  // the same keys switch USDC on first when it is off.
+  // Face ID once: the address this phone's words make goes with the order; USDC is switched on first when needed.
   const start = async () => {
-    if (!s || !get || tooLow || tooHigh) return;
+    if (!s || tooLow || tooHigh || (v2 ? !quote || left === 0 : !coinsFor(ngn, rate, s.feeNgn))) return;
     setBusy(true);
     setError(null);
     try {
-      const { accessToken, userId } = await signedIn(getAccessToken);
-      let keys: Awaited<ReturnType<typeof unlock>>;
-      try {
-        keys = await unlock(userId, "Confirm your wallet");
-      } catch (e) {
-        if (e instanceof WalletLocked && e.reason === "cancelled") return;
-        setError(walletUnlockText(e instanceof WalletLocked ? e.reason : null));
-        return;
-      }
-      if (coin === "USDC" && usdcOff) {
+      const opened = await openKeys();
+      if (!opened) return;
+      const { accessToken, keys } = opened;
+      if (coin === "USDC" && (v2 ? quote?.needsUsdc : usdcOff)) {
         setBusyText("Switching on USDC…");
-        // It keeps 0.5 XLM aside: a wallet with only its first 1 XLM cannot, so say what works instead.
         const move = await enableStellarUsdcWith(accessToken, keys, "main").catch(() => null);
         if (!move || move.status === "FAILED") {
           setError(USDC_SWITCH_FAILED);
@@ -128,18 +188,26 @@ export default function NairaDepositScreen() {
         }
       }
       setBusyText("Getting your account…");
-      const make = () => createNairaOrder({ accessToken, coin, amountNgn: ngn, walletAddress: keys.stellar.address });
+      const make = () => (v2 && quote
+        ? orderNairaQuote({ accessToken, quoteId: quote.quoteId, walletAddress: keys.stellar.address })
+        : createNairaOrder({ accessToken, coin, amountNgn: ngn, walletAddress: keys.stellar.address }));
       let made: NairaOrder;
       try {
         made = await make();
       } catch (e) {
+        const code = (e as { code?: string } | null)?.code;
+        if (code === "QUOTE_EXPIRED" || code === "RATE_CHANGED") {
+          setError(nairaErrorText(e));
+          void askQuote();
+          return;
+        }
+        if (code !== "NEED_USDC") throw e;
         // USDC was just switched on: the network can take a moment to show it.
-        if ((e as { code?: string } | null)?.code !== "NEED_USDC") throw e;
         await new Promise((r) => setTimeout(r, 4000));
         made = await make();
       }
       setOrder(made);
-      setAmount("");
+      setSent(false);
       void query.refresh?.();
     } catch (e) {
       setError(nairaErrorText(e));
@@ -149,68 +217,70 @@ export default function NairaDepositScreen() {
     }
   };
 
-  const header = (
+  const finishWithFaceId = async () => {
+    if (!shown) return;
+    const opened = await openKeys().catch(() => null);
+    if (opened) await runFinish(shown, opened.keys);
+  };
+
+  const header = (title: string) => (
     <View style={styles.header}>
       <RBack onPress={() => router.back()} />
-      <RText accessibilityRole="header" style={styles.flex} variant="title">Receive naira</RText>
+      <RText accessibilityRole="header" style={styles.flex} variant="title">{title}</RText>
     </View>
   );
 
   if (query.loading && !query.data) {
-    return <RScreen contentStyle={styles.container}>{header}<ActivityIndicator color={colors.orange} /></RScreen>;
+    return <RScreen contentStyle={styles.container}>{header("Add with naira")}<ActivityIndicator color={colors.orange} /></RScreen>;
   }
   if (!query.data) {
     return (
       <RScreen contentStyle={styles.container}>
-        {header}
+        {header("Add with naira")}
         <RText color={colors.muted}>{nairaErrorText(query.error)}</RText>
         <RButton onPress={() => void query.refresh?.()} title="Try again" variant="ghost" />
       </RScreen>
     );
   }
   if (!s) {
-    return <RScreen contentStyle={styles.container}>{header}<RText color={colors.muted}>Naira deposits aren&apos;t available yet.</RText></RScreen>;
+    return <RScreen contentStyle={styles.container}>{header("Add with naira")}<RText color={colors.muted}>Naira deposits aren&apos;t available yet.</RText></RScreen>;
   }
 
-  // ── An order: the account to pay, then how it stands ──
-  if (shown) {
-    const timeLeft = left(shown.expiresAt, nowMs);
-    const step = shown.step === "pay" && !timeLeft ? "expired" : shown.step;
-    const words = orderStepText(step, shown.coin);
-    const got = shown.amountCoin ?? shown.amountUsdc;
-    const copyRow = (label: string, value: string, key: string, big = false) => (
-      <Pressable
-        accessibilityHint="Copies it"
-        accessibilityLabel={`${label}: ${value}`}
-        key={key}
-        onPress={() => void copy(value.replace(/[₦,\s]/g, ""), key)}
-        style={({ pressed }) => [styles.copyRow, pressed ? styles.pressed : null]}
-      >
-        <View style={styles.flex}>
-          <RText color={colors.muted} variant="small">{label}</RText>
-          <RText selectable style={big ? styles.accountNumber : styles.amountBig}>{value}</RText>
-        </View>
-        <View style={styles.copyChip}>
-          <Ionicons color={colors.orangeText} name={copied === key ? "checkmark" : "copy-outline"} size={16} />
-          <RText color={colors.orangeText} variant="smallBold">{copied === key ? "Copied" : "Copy"}</RText>
-        </View>
-      </Pressable>
-    );
-    const row = (label: string, value: string) => (
-      <View key={label} style={styles.payRow}>
-        <RText color={colors.muted} variant="small">{label}</RText>
-        <RText selectable style={styles.flexEnd} variant="bodyBold">{value}</RText>
-      </View>
-    );
-    return (
-      <RScreen contentStyle={styles.container} scroll>
-        {header}
-        <View style={styles.stateHead}>
-          {step === "done" ? <Ionicons color={colors.green} name="checkmark-circle" size={40} /> : step === "pay" ? null : LIVE.has(step) ? <ActivityIndicator color={colors.orange} /> : <Ionicons color={colors.orange} name="alert-circle-outline" size={40} />}
-          <RText variant="heading">{words.title}</RText>
-          <RText color={colors.muted}>{words.sub}</RText>
-        </View>
-        {step === "pay" ? (
+  // ── An order ──
+  if (shown && phase) {
+    const gets = nairaGets(shown);
+    const timeLeft = holdLeft(shown.expiresAt, nowMs);
+
+    if (phase === "pay" && !sent) {
+      const copyRow = (label: string, value: string, copyText: string, key: string, big: boolean) => (
+        <Pressable
+          accessibilityHint="Copies it"
+          accessibilityLabel={`${label}: ${value}`}
+          onPress={() => void copy(copyText, key)}
+          style={({ pressed }) => [styles.copyRow, pressed ? styles.pressed : null]}
+        >
+          <View style={styles.flex}>
+            <RText color={colors.muted} variant="small">{label}</RText>
+            <RText numberOfLines={1} selectable style={big ? styles.accountNumber : styles.amountBig}>{value}</RText>
+          </View>
+          <View style={[styles.copyChip, copied === key ? styles.copyChipOn : null]}>
+            <Ionicons color={copied === key ? colors.green : colors.orangeText} name={copied === key ? "checkmark" : "copy-outline"} size={16} />
+            <RText color={copied === key ? colors.green : colors.orangeText} variant="smallBold">{copied === key ? "Copied" : "Copy"}</RText>
+          </View>
+        </Pressable>
+      );
+      const spaced = shown.accountNumber.replace(/^(\d{3})(\d{3})(\d+)$/, "$1 $2 $3");
+      return (
+        <RScreen contentStyle={styles.container} scroll>
+          {header("Transfer")}
+          <View style={styles.timePill}>
+            <Ionicons color={colors.orangeText} name="time-outline" size={16} />
+            <RText color={colors.orangeText} style={styles.tabular} variant="smallBold">{clock(timeLeft)} left</RText>
+          </View>
+          <View style={styles.stateHead}>
+            <RText variant="display">Transfer {whole(shown.amountNgn)}</RText>
+            <RText color={colors.muted}>From any Nigerian bank app. Send the exact amount.</RText>
+          </View>
           <RCard style={styles.bankCard}>
             <View style={styles.bankHead}>
               <View style={styles.bankIcon}><Ionicons color={colors.ink} name="business-outline" size={20} /></View>
@@ -219,34 +289,89 @@ export default function NairaDepositScreen() {
                 <RText color={colors.muted} numberOfLines={1} variant="small">{shown.accountName}</RText>
               </View>
             </View>
-            {copyRow("Account number", shown.accountNumber, "account", true)}
+            {copyRow("Account number", spaced, shown.accountNumber, "account", true)}
             <View style={styles.divider} />
-            {copyRow("Amount", naira(shown.amountNgn), "amount")}
-            {timeLeft ? (
-              <View style={styles.timer}>
-                <Ionicons color={colors.orangeText} name="time-outline" size={16} />
-                <RText color={colors.orangeText} variant="smallBold">Pay within {timeLeft}</RText>
-              </View>
-            ) : null}
+            {copyRow("Amount", naira(shown.amountNgn), String(shown.amountNgn), "amount", false)}
           </RCard>
-        ) : null}
-        <RCard style={styles.payCard}>
-          <View style={styles.getRow}>
-            <OwnCoinDot chain="stellar" coin={shown.coin} size={34} />
-            <View style={styles.flex}>
-              <RText color={colors.muted} variant="small">You get</RText>
-              <RText variant="figure">{coins(got, shown.coin)}</RText>
-            </View>
-            <RText color={colors.muted} variant="small">Stellar</RText>
+          <View style={styles.toWallet}>
+            <OwnCoinDot chain="stellar" coin={gets.coin as NairaCoin} size={26} />
+            <RText variant="bodyBold">{coins(gets.amount, gets.coin)} to your wallet</RText>
           </View>
-          {shown.walletAddress ? row("To your wallet", `${shown.walletAddress.slice(0, 4)}…${shown.walletAddress.slice(-4)}`) : null}
-          {row("Rate", `1 ${shown.coin} = ${naira(shown.rate)}`)}
-          {shown.feeNgn ? row("Fee", naira(shown.feeNgn)) : null}
+          <View style={styles.footer}>
+            <RButton onPress={() => setSent(true)} title="I've sent it" />
+            <RText color={colors.muted} style={styles.center} variant="small">You&apos;ll see it here as soon as it lands.</RText>
+          </View>
+        </RScreen>
+      );
+    }
+
+    if (phase === "pay" || phase === "adding") {
+      const received = shown.step !== "pay";
+      const delivered = shown.step === "done";
+      const needsFaceId = delivered && Boolean(shown.finish) && !keysRef.current && !finishing;
+      const stepRow = (state: "done" | "now" | "later", title: string, sub?: string) => (
+        <View style={styles.stepRow}>
+          <View style={[styles.stepDot, state === "done" ? styles.stepDone : state === "now" ? styles.stepNow : null]}>
+            {state === "done" ? <Ionicons color={colors.card} name="checkmark" size={16} /> : state === "now" ? <ActivityIndicator color={colors.orange} size="small" /> : null}
+          </View>
+          <View style={styles.flex}>
+            <RText color={state === "later" ? colors.muted : colors.ink} variant="bodyBold">{title}</RText>
+            {sub ? <RText color={colors.muted} variant="small">{sub}</RText> : null}
+          </View>
+        </View>
+      );
+      return (
+        <RScreen contentStyle={styles.container} scroll>
+          {header(`Adding your ${gets.coin}`)}
+          <View style={styles.addingHead}>
+            <OwnCoinDot chain="stellar" coin={gets.coin as NairaCoin} size={64} />
+            <RText style={styles.center} variant="display">Adding {coins(gets.amount, gets.coin)}</RText>
+            <RText color={colors.muted} style={styles.center}>Keep Wheelers open for a moment.</RText>
+          </View>
+          <RCard style={styles.steps}>
+            {stepRow(received ? "done" : "now", received ? "Transfer received" : "Waiting for your transfer", received ? whole(shown.amountNgn) : `${clock(timeLeft)} left`)}
+            {stepRow(received ? "now" : "later", "Adding to your wallet", "Usually under a minute")}
+            {stepRow("later", "Done")}
+          </RCard>
+          {error ? <RText color={colors.danger} style={styles.center} variant="small">{error}</RText> : null}
+          {needsFaceId || (error && delivered && shown.finish) ? (
+            <RButton loading={finishing} onPress={() => void finishWithFaceId()} title="Continue with Face ID" />
+          ) : null}
+          {!received ? <RButton onPress={() => setSent(false)} title="See the account again" variant="ghost" /> : null}
+        </RScreen>
+      );
+    }
+
+    if (phase === "done") {
+      const isShort = shown.finishState === "SHORT";
+      return (
+        <RScreen contentStyle={styles.container} scroll>
+          {header(`${gets.coin} added`)}
+          <View style={styles.addingHead}>
+            <View style={styles.doneTick}><Ionicons color={colors.card} name="checkmark" size={40} /></View>
+            <RText style={[styles.center, styles.bigFigure]}>+{coins(gets.amount, gets.coin)}</RText>
+            <RText color={colors.muted} style={styles.center}>{isShort ? "The last bit arrives shortly." : "Added to your wallet"}</RText>
+          </View>
+          <RCard style={styles.payCard}>
+            <View style={styles.payRow}><RText color={colors.muted} variant="small">You paid</RText><RText variant="bodyBold">{whole(shown.amountNgn)}</RText></View>
+            <View style={styles.payRow}><RText color={colors.muted} variant="small">Network</RText><RText variant="bodyBold">Stellar</RText></View>
+            <View style={styles.payRow}><RText color={colors.muted} variant="small">Wallet</RText><RText variant="bodyBold">{shortAddress(shown.walletAddress)}</RText></View>
+          </RCard>
+          <RButton onPress={() => { setDismissed(shown.id); setOrder(null); keysRef.current = null; router.back(); }} title="Done" />
+        </RScreen>
+      );
+    }
+
+    const words = orderStepText(shown.step === "pay" ? "expired" : shown.step, gets.coin);
+    return (
+      <RScreen contentStyle={styles.container} scroll>
+        {header("Add with naira")}
+        <RCard style={styles.blocked}>
+          <Ionicons color={colors.orange} name="alert-circle-outline" size={40} />
+          <RText style={styles.center} variant="heading">{words.title}</RText>
+          <RText color={colors.muted} style={styles.center}>{words.sub}</RText>
         </RCard>
-        {step === "done" ? <RButton onPress={() => router.back()} title="Done" /> : null}
-        {step === "expired" || step === "failed" || step === "refunded" ? (
-          <RButton onPress={() => { setDismissed(shown.id); setOrder(null); void query.refresh?.(); }} title="Start a new deposit" />
-        ) : null}
+        <RButton onPress={() => { setDismissed(shown.id); setOrder(null); void query.refresh?.(); }} title="Start a new deposit" />
       </RScreen>
     );
   }
@@ -254,7 +379,7 @@ export default function NairaDepositScreen() {
   // ── What is missing first ──
   const blocked = (icon: keyof typeof Ionicons.glyphMap, title: string, sub: string, action?: { title: string; onPress: () => void }) => (
     <RScreen contentStyle={styles.container}>
-      {header}
+      {header("Add with naira")}
       <RCard style={styles.blocked}>
         <Ionicons color={colors.orange} name={icon} size={34} />
         <RText variant="bodyBold">{title}</RText>
@@ -269,7 +394,7 @@ export default function NairaDepositScreen() {
   if (s.step === "nin") {
     return (
       <RScreen contentStyle={styles.container}>
-        {header}
+        {header("Add with naira")}
         <RText color={colors.muted}>Confirm your NIN once.</RText>
         <RInput
           error={error}
@@ -285,16 +410,19 @@ export default function NairaDepositScreen() {
       </RScreen>
     );
   }
-  if (s.stellar?.started === false) {
+  if (s.stellar?.started === false && !(v2 && s.quote?.newWallet)) {
     return blocked("planet-outline", "Start your Stellar wallet", "It starts when 1 XLM arrives. Send XLM to it from another wallet first.", { title: "Receive crypto", onPress: () => router.back() });
   }
 
-  // ── Ready: what you get, how much naira ──
+  // ── Add with naira: what you add, what you get, one price ──
+  const getAmount = v2 ? quote?.get ?? null : coinsFor(ngn, rate, s.feeNgn) || null;
+  const payNgn = v2 ? quote?.payNgn ?? null : ngn > 0 ? ngn : null;
+  const hint = error ?? (tooHigh ? `You can add up to ${naira(s.leftTodayNgn)} today.` : tooLow && minNgn ? `The least is ${whole(minNgn)}.` : null);
+  const ready = Boolean(getAmount && payNgn && !tooLow && !tooHigh && rate && (!v2 || left > 0));
   return (
     <RScreen contentStyle={styles.container} scroll>
-      {header}
-      <RText variant="label">You get</RText>
-      <View style={styles.coinRow}>
+      {header("Add with naira")}
+      <View accessibilityRole="radiogroup" style={styles.segment}>
         {choices.map((c) => {
           const on = c.coin === coin;
           const off = c.rate === null;
@@ -306,74 +434,126 @@ export default function NairaDepositScreen() {
               disabled={off}
               key={c.coin}
               onPress={() => { setCoin(c.coin); setError(null); }}
-              style={({ pressed }) => [styles.coinCard, on ? styles.coinOn : null, off ? styles.coinOff : null, pressed ? styles.pressed : null]}
+              style={({ pressed }) => [styles.segmentItem, on ? styles.segmentOn : null, off ? styles.coinOff : null, pressed ? styles.pressed : null]}
             >
-              <OwnCoinDot chain="stellar" coin={c.coin} size={40} />
-              <View style={styles.flex}>
-                <RText variant="bodyBold">{c.coin}</RText>
-                <RText color={colors.muted} numberOfLines={1} variant="small">{off ? "Not right now" : COIN_NAME[c.coin]}</RText>
-              </View>
-              <Ionicons color={on ? colors.orange : colors.line} name={on ? "radio-button-on" : "radio-button-off"} size={20} />
+              <OwnCoinDot coin={c.coin} size={22} />
+              <RText color={on ? colors.card : colors.ink} variant="bodyBold">{c.coin}</RText>
             </Pressable>
           );
         })}
       </View>
-      <View style={styles.chainPill}>
-        <OwnCoinDot coin="XLM" size={18} />
-        <RText color={colors.muted} variant="small">On Stellar, to your own wallet</RText>
+
+      <View style={styles.addBox}>
+        <RText color={colors.muted} variant="small">You add</RText>
+        <View style={styles.amountRow}>
+          <RText style={styles.amountSign}>₦</RText>
+          <TextInput
+            accessibilityLabel="Amount in naira"
+            keyboardType="number-pad"
+            maxLength={9}
+            onChangeText={(t) => { setAmount(t.replace(/\D/g, "")); setError(null); }}
+            placeholder="0"
+            placeholderTextColor={colors.line}
+            style={styles.amountInput}
+            value={amount ? Number(amount).toLocaleString("en-NG") : ""}
+          />
+        </View>
+        <View style={styles.chips}>
+          {NAIRA_CHIPS.map((n) => {
+            const on = ngn === n;
+            return (
+              <Pressable
+                accessibilityLabel={naira(n)}
+                key={n}
+                onPress={() => { setAmount(String(n)); setError(null); }}
+                style={({ pressed }) => [styles.chip, on ? styles.chipOn : null, pressed ? styles.pressed : null]}
+              >
+                <RText color={on ? colors.orangeText : colors.ink} variant="smallBold">₦{n / 1000}k</RText>
+              </Pressable>
+            );
+          })}
+        </View>
+        {hint ? <RText color={error ? colors.danger : colors.orangeText} style={styles.center} variant="small">{hint}</RText> : null}
       </View>
-      <RInput
-        error={error ?? (tooHigh ? `You can add up to ${naira(s.leftTodayNgn)} today.` : tooLow ? (minNgn ? `The least is ${naira(minNgn)}.` : "That amount is too small.") : null)}
-        keyboardType="decimal-pad"
-        label="Amount in naira"
-        onChangeText={(t) => { setAmount(t.replace(/[^\d.]/g, "")); setError(null); }}
-        placeholder="₦0"
-        value={amount}
-      />
-      <RCard style={styles.payCard}>
-        <View style={styles.payRow}>
-          <RText color={colors.muted} variant="small">You get</RText>
-          <RText variant="bodyBold">{get ? coins(get, coin) : "—"}</RText>
+
+      <RCard style={styles.getCard}>
+        <View style={styles.getRow}>
+          <OwnCoinDot chain="stellar" coin={coin} size={40} />
+          <View style={styles.flex}>
+            <RText color={colors.muted} variant="small">You get</RText>
+            <RText style={styles.tabular} variant="figure">{getAmount ? coins(getAmount, coin) : quoting ? "…" : "—"}</RText>
+          </View>
+          <View style={styles.netPill}><RText color={colors.muted} variant="caption">Stellar</RText></View>
         </View>
+        <View style={styles.divider} />
         <View style={styles.payRow}>
-          <RText color={colors.muted} variant="small">Rate</RText>
-          <RText variant="bodyBold">{rate ? `1 ${coin} = ${naira(rate)}` : "—"}</RText>
-        </View>
-        <View style={styles.payRow}>
-          <RText color={colors.muted} variant="small">Fee</RText>
-          <RText variant="bodyBold">{naira(s.feeNgn)}</RText>
+          <View>
+            <RText variant="bodyBold">You pay</RText>
+            <RText color={colors.muted} variant="small">All fees included</RText>
+          </View>
+          <RText style={styles.tabular} variant="figure">{payNgn ? whole(payNgn) : "—"}</RText>
         </View>
       </RCard>
-      {coin === "USDC" && usdcOff ? <RText color={colors.muted} variant="small">USDC gets switched on in your wallet first (keeps 0.5 XLM aside).</RText> : null}
-      <RButton disabled={!get || tooLow || tooHigh || !rate || busy} loading={busy} onPress={() => void start()} title={busyText ?? "Continue"} />
+
+      {v2 && quote ? (
+        <View accessibilityLabel={`Price held for ${left} seconds`} style={styles.hold}>
+          <View style={styles.holdTrack}><View style={[styles.holdFill, { width: `${Math.min(100, (left / HOLD_S) * 100)}%` }]} /></View>
+          <RText color={colors.muted} style={styles.tabular} variant="small">Price held {clock(left)}</RText>
+        </View>
+      ) : null}
+
+      <RButton disabled={!ready || busy} loading={busy} onPress={() => void start()} title={busyText ?? "Continue"} />
+      {ownStellar ? <RText color={colors.muted} style={styles.center} variant="small">To your wallet {shortAddress(ownStellar)}</RText> : null}
     </RScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: 14, paddingTop: 12, paddingBottom: 32 },
+  container: { gap: 16, paddingTop: 12, paddingBottom: 32 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1, minWidth: 0 },
-  flexEnd: { flexShrink: 1, textAlign: "right" },
   center: { textAlign: "center" },
+  tabular: { fontVariant: ["tabular-nums"] },
   pressed: { opacity: 0.72 },
   blocked: { alignItems: "center", gap: 10, paddingVertical: 24 },
-  stateHead: { gap: 4, paddingVertical: 4 },
-  coinRow: { gap: 10 },
-  coinCard: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 72, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.card },
-  coinOn: { borderColor: colors.orange, backgroundColor: "#FFF8F0" },
-  coinOff: { opacity: 0.5 },
-  chainPill: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.tint },
+  stateHead: { gap: 6 },
+  coinOff: { opacity: 0.45 },
+  segment: { flexDirection: "row", padding: 4, borderRadius: 999, backgroundColor: colors.tint },
+  segmentItem: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 44, borderRadius: 999 },
+  segmentOn: { backgroundColor: colors.ink },
+  addBox: { alignItems: "center", gap: 8, paddingVertical: 8 },
+  amountRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", maxWidth: "100%" },
+  amountSign: { fontFamily: fonts.display, fontSize: 36, lineHeight: 52, color: colors.muted },
+  amountInput: { fontFamily: fonts.display, fontSize: 48, lineHeight: 56, color: colors.ink, minWidth: 60, paddingVertical: 0, fontVariant: ["tabular-nums"], letterSpacing: -1.5 },
+  chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8 },
+  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.card, alignItems: "center", justifyContent: "center" },
+  chipOn: { borderColor: colors.orange, backgroundColor: colors.orangeSoft },
+  getCard: { gap: 6, paddingVertical: 14, borderRadius: 22 },
+  getRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56 },
+  netPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.tint },
+  payRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 48 },
+  payCard: { gap: 2, paddingVertical: 8 },
+  hold: { flexDirection: "row", alignItems: "center", gap: 10 },
+  holdTrack: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.line, overflow: "hidden" },
+  holdFill: { height: 4, borderRadius: 2, backgroundColor: colors.orange },
+  timePill: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.orangeSoft },
   bankCard: { gap: 6, paddingVertical: 16, borderRadius: 22 },
   bankHead: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 6 },
   bankIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.tint },
   copyRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 64 },
-  accountNumber: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, letterSpacing: 1, fontVariant: ["tabular-nums"], color: colors.ink },
-  amountBig: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"], color: colors.ink },
-  copyChip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: colors.orangeSoft },
+  accountNumber: { fontFamily: fonts.display, fontSize: 28, lineHeight: 34, letterSpacing: 0.5, fontVariant: ["tabular-nums"], color: colors.ink },
+  amountBig: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, fontVariant: ["tabular-nums"], color: colors.ink },
+  copyChip: { flexDirection: "row", alignItems: "center", gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.orangeSoft },
+  copyChipOn: { backgroundColor: colors.greenSoft },
   divider: { height: 1, backgroundColor: colors.line },
-  timer: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 },
-  payCard: { gap: 2, paddingVertical: 8 },
-  getRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60 },
-  payRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, minHeight: 44 },
+  toWallet: { flexDirection: "row", alignItems: "center", gap: 10, justifyContent: "center" },
+  footer: { gap: 8, paddingTop: 8 },
+  addingHead: { alignItems: "center", gap: 10, paddingVertical: 12 },
+  steps: { gap: 14, paddingVertical: 16 },
+  stepRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  stepDot: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: colors.line, alignItems: "center", justifyContent: "center" },
+  stepDone: { backgroundColor: colors.green, borderColor: colors.green },
+  stepNow: { borderColor: colors.orange },
+  doneTick: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.green, alignItems: "center", justifyContent: "center" },
+  bigFigure: { fontFamily: fonts.display, fontSize: 40, lineHeight: 46, letterSpacing: -1, fontVariant: ["tabular-nums"], color: colors.ink },
 });
