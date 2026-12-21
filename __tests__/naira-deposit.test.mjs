@@ -149,7 +149,7 @@ test('v2: the held price, which screen an order shows, and what the rider gets',
 test('v2 screen: one price with every fee in and a held-price clock; keys only in memory; the finish steps are only what the server names', () => {
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
   assert.match(src, /All fees included/);
-  assert.match(src, /Price held \{clock\(left\)\}/);
+  assert.match(src, /Price held \$\{clock\(left\)\}/);
   assert.match(src, /Keep Wheelers open for a moment\./);
   assert.match(src, /I've sent it/);
   assert.doesNotMatch(src, /Rate<|"Fee"|margin|buffer/i, 'one price, no fee list');
@@ -160,4 +160,22 @@ test('v2 screen: one price with every fee in and a held-price clock; keys only i
   assert.doesNotMatch(fin, /AsyncStorage|SecureStore|cache-store/);
   const home = readFileSync(join(projectRoot, 'components/crypto-wallet-body.tsx'), 'utf8');
   assert.match(home, /Finish adding your \$\{nairaGets\(finishing\)\.coin\}/);
+});
+
+// Timi, 21 Dec 2026: the price loads smoothly and every naira figure is to the kobo the bank transfer needs.
+test('exact naira and a smooth price: kobo kept, what you get at once, a pulse while the price comes', () => {
+  assert.equal(r.ngnExact(15820.73), '₦15,820.73');
+  assert.equal(r.ngnExact(10240), '₦10,240');
+  assert.equal(r.ngnExact(10240.5), '₦10,240.50');
+  assert.equal(r.ngnExact(Number.NaN), '₦0');
+  assert.equal(r.getFor(15461.5, 1546.15), 10);
+  assert.equal(r.getFor(10000, 463.85), 21.55);
+  assert.equal(r.getFor(10000, null), 0);
+  const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
+  assert.doesNotMatch(src, /whole\(shown\.amountNgn\)|naira\(shown\.amountNgn\)/, 'never a rounded transfer amount');
+  assert.match(src, /Transfer \{ngnExact\(shown\.amountNgn\)\}/);
+  assert.match(src, /<Shimmer height=\{24\} width=\{112\} \/>/);
+  assert.match(src, /Getting your price…/);
+  assert.match(src, /isReduceMotionEnabled/);
+  assert.match(src, /held\.key === key/, 'a held price counts only for what is on screen');
 });

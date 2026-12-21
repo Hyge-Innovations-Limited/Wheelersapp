@@ -133,3 +133,17 @@ export function nairaGets(o: Pick<NairaOrder, "coin" | "amountUsdc" | "amountCoi
 }
 
 export const shortAddress = (a: string | null | undefined): string => (a && a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a ?? "");
+
+/** Naira to the kobo, as the bank transfer must be: ₦15,820.73, or ₦15,820 when there is no kobo. */
+export function ngnExact(n: number): string {
+  if (!Number.isFinite(n)) return "₦0";
+  const [w, k] = Math.abs(n).toFixed(2).split(".");
+  const body = `${w!.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}${k === "00" ? "" : `.${k}`}`;
+  return `${n < 0 ? "-" : ""}₦${body}`;
+}
+
+/** What the rider gets for the naira typed, worked out on the phone the same way the server does (rounded down). */
+export function getFor(ngn: number, rate: number | null): number {
+  if (!rate || !Number.isFinite(ngn) || ngn <= 0) return 0;
+  return Math.floor((ngn / rate) * 100 + 1e-9) / 100;
+}

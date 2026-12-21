@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { OwnCoinDot } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RInput, RScreen, RText, rider } from "@/components/rider/kit";
@@ -10,7 +10,7 @@ import { naira } from "@/constants/rider-theme";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { confirmNairaNin, createNairaOrder, getNairaOrder, orderNairaQuote, quoteNaira, type NairaCoin, type NairaOrder, type NairaQuote } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { clock, coinsFor, holdLeft, keepNaira, NAIRA_CHIPS, nairaErrorText, nairaGets, nairaPhase, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { clock, coinsFor, getFor, holdLeft, keepNaira, NAIRA_CHIPS, nairaErrorText, nairaGets, nairaPhase, ngnExact, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
 import { finishNaira } from "@/lib/naira-finish";
 import type { ChainKeys } from "@/lib/own-wallet/keys";
 import { unlock, WalletLocked } from "@/lib/own-wallet/vault";
@@ -38,7 +38,7 @@ export default function NairaDepositScreen() {
   const [nin, setNin] = useState("");
   const [coin, setCoin] = useState<NairaCoin>("USDC");
   const [amount, setAmount] = useState("10000");
-  const [quote, setQuote] = useState<NairaQuote | null>(null);
+  const [held, setHeld] = useState<(NairaQuote & { key: string }) | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyText, setBusyText] = useState<string | null>(null);
@@ -68,6 +68,9 @@ export default function NairaDepositScreen() {
   const rate = choices.find((x) => x.coin === coin)?.rate ?? null;
   const minNgn = s ? (v2 ? s.quote?.minNgn ?? null : s.minNgn ?? null) : null;
   const tooLow = ngn > 0 && minNgn !== null && ngn < minNgn;
+  // A held price counts only for what is on screen now (the coin and naira it was asked for).
+  const key = `${coin}:${ngn}`;
+  const quote = held && held.key === key ? held : null;
   const tooHigh = s ? (quote ? quote.payNgn : ngn) > s.leftTodayNgn : false;
   const usdcOff = s ? s.step === "usdc" || s.stellar?.usdcOn === false : false;
   const left = quote ? holdLeft(quote.expiresAt, nowMs) : 0;
@@ -81,27 +84,29 @@ export default function NairaDepositScreen() {
   // A price for what is typed: asked half a second after typing stops, and again when the held one runs out.
   const askQuote = async () => {
     if (!v2 || !s || s.step !== "ready" || !(ngn > 0) || tooLow || !rate) {
-      setQuote(null);
+      ++quoteSeq.current;
+      setQuoting(false);
       return;
     }
     const seq = ++quoteSeq.current;
+    const askedFor = key;
     setQuoting(true);
     try {
       const q = await quoteNaira({ accessToken: await token(), coin, amountNgn: ngn });
-      if (seq === quoteSeq.current) setQuote(q);
-    } catch (e) {
       if (seq === quoteSeq.current) {
-        setQuote(null);
-        setError(nairaErrorText(e));
+        setHeld({ ...q, key: askedFor });
+        setError(null);
       }
+    } catch (e) {
+      if (seq === quoteSeq.current) setError(nairaErrorText(e));
     } finally {
       if (seq === quoteSeq.current) setQuoting(false);
     }
   };
   useEffect(() => {
     if (shown) return;
-    setQuote(null);
-    const t = setTimeout(() => void askQuote(), 500);
+    // Typing: the price is asked once typing stops; what you get shows at once.
+    const t = setTimeout(() => void askQuote(), 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coin, ngn, v2, s?.step, Boolean(shown)]);
@@ -278,7 +283,7 @@ export default function NairaDepositScreen() {
             <RText color={colors.orangeText} style={styles.tabular} variant="smallBold">{clock(timeLeft)} left</RText>
           </View>
           <View style={styles.stateHead}>
-            <RText variant="display">Transfer {whole(shown.amountNgn)}</RText>
+            <RText variant="display">Transfer {ngnExact(shown.amountNgn)}</RText>
             <RText color={colors.muted}>From any Nigerian bank app. Send the exact amount.</RText>
           </View>
           <RCard style={styles.bankCard}>
@@ -291,7 +296,7 @@ export default function NairaDepositScreen() {
             </View>
             {copyRow("Account number", spaced, shown.accountNumber, "account", true)}
             <View style={styles.divider} />
-            {copyRow("Amount", naira(shown.amountNgn), String(shown.amountNgn), "amount", false)}
+            {copyRow("Amount", ngnExact(shown.amountNgn), String(shown.amountNgn), "amount", false)}
           </RCard>
           <View style={styles.toWallet}>
             <OwnCoinDot chain="stellar" coin={gets.coin as NairaCoin} size={26} />
@@ -329,7 +334,7 @@ export default function NairaDepositScreen() {
             <RText color={colors.muted} style={styles.center}>Keep Wheelers open for a moment.</RText>
           </View>
           <RCard style={styles.steps}>
-            {stepRow(received ? "done" : "now", received ? "Transfer received" : "Waiting for your transfer", received ? whole(shown.amountNgn) : `${clock(timeLeft)} left`)}
+            {stepRow(received ? "done" : "now", received ? "Transfer received" : "Waiting for your transfer", received ? ngnExact(shown.amountNgn) : `${clock(timeLeft)} left`)}
             {stepRow(received ? "now" : "later", "Adding to your wallet", "Usually under a minute")}
             {stepRow("later", "Done")}
           </RCard>
@@ -353,7 +358,7 @@ export default function NairaDepositScreen() {
             <RText color={colors.muted} style={styles.center}>{isShort ? "The last bit arrives shortly." : "Added to your wallet"}</RText>
           </View>
           <RCard style={styles.payCard}>
-            <View style={styles.payRow}><RText color={colors.muted} variant="small">You paid</RText><RText variant="bodyBold">{whole(shown.amountNgn)}</RText></View>
+            <View style={styles.payRow}><RText color={colors.muted} variant="small">You paid</RText><RText variant="bodyBold">{ngnExact(shown.amountNgn)}</RText></View>
             <View style={styles.payRow}><RText color={colors.muted} variant="small">Network</RText><RText variant="bodyBold">Stellar</RText></View>
             <View style={styles.payRow}><RText color={colors.muted} variant="small">Wallet</RText><RText variant="bodyBold">{shortAddress(shown.walletAddress)}</RText></View>
           </RCard>
@@ -415,8 +420,12 @@ export default function NairaDepositScreen() {
   }
 
   // ── Add with naira: what you add, what you get, one price ──
-  const getAmount = v2 ? quote?.get ?? null : coinsFor(ngn, rate, s.feeNgn) || null;
+  // What you get shows at once (worked out here the way the server does); the price waits for the server.
+  const getAmount = v2 ? quote?.get ?? (getFor(ngn, rate) || null) : coinsFor(ngn, rate, s.feeNgn) || null;
   const payNgn = v2 ? quote?.payNgn ?? null : ngn > 0 ? ngn : null;
+  const pricing = v2 && ngn > 0 && !tooLow && Boolean(rate) && !error && (!quote || left === 0);
+  // The held price ran out and a new one is on its way: keep the old figure, a little faded, until it lands.
+  const renewing = v2 && Boolean(quote) && left === 0;
   const hint = error ?? (tooHigh ? `You can add up to ${naira(s.leftTodayNgn)} today.` : tooLow && minNgn ? `The least is ${whole(minNgn)}.` : null);
   const ready = Boolean(getAmount && payNgn && !tooLow && !tooHigh && rate && (!v2 || left > 0));
   return (
@@ -481,7 +490,7 @@ export default function NairaDepositScreen() {
           <OwnCoinDot chain="stellar" coin={coin} size={40} />
           <View style={styles.flex}>
             <RText color={colors.muted} variant="small">You get</RText>
-            <RText style={styles.tabular} variant="figure">{getAmount ? coins(getAmount, coin) : quoting ? "…" : "—"}</RText>
+            <RText style={styles.tabular} variant="figure">{getAmount ? coins(getAmount, coin) : "—"}</RText>
           </View>
           <View style={styles.netPill}><RText color={colors.muted} variant="caption">Stellar</RText></View>
         </View>
@@ -491,14 +500,20 @@ export default function NairaDepositScreen() {
             <RText variant="bodyBold">You pay</RText>
             <RText color={colors.muted} variant="small">All fees included</RText>
           </View>
-          <RText style={styles.tabular} variant="figure">{payNgn ? whole(payNgn) : "—"}</RText>
+          {payNgn ? (
+            <RText style={[styles.tabular, renewing ? styles.faded : null]} variant="figure">{ngnExact(payNgn)}</RText>
+          ) : pricing ? (
+            <Shimmer height={24} width={112} />
+          ) : (
+            <RText color={colors.muted} variant="figure">—</RText>
+          )}
         </View>
       </RCard>
 
-      {v2 && quote ? (
-        <View accessibilityLabel={`Price held for ${left} seconds`} style={styles.hold}>
-          <View style={styles.holdTrack}><View style={[styles.holdFill, { width: `${Math.min(100, (left / HOLD_S) * 100)}%` }]} /></View>
-          <RText color={colors.muted} style={styles.tabular} variant="small">Price held {clock(left)}</RText>
+      {v2 && (quote || pricing) ? (
+        <View accessibilityLabel={quote && left > 0 ? `Price held for ${left} seconds` : "Getting your price"} accessibilityLiveRegion="polite" style={styles.hold}>
+          <View style={styles.holdTrack}><View style={[styles.holdFill, { width: `${quote ? Math.min(100, (left / HOLD_S) * 100) : 0}%` }]} /></View>
+          <RText color={colors.muted} style={styles.tabular} variant="small">{quote && left > 0 ? `Price held ${clock(left)}` : quoting || pricing ? "Getting your price…" : ""}</RText>
         </View>
       ) : null}
 
@@ -508,12 +523,37 @@ export default function NairaDepositScreen() {
   );
 }
 
+/** A soft pulse where a figure is on its way (still under reduce motion). */
+function Shimmer({ width, height }: { width: number; height: number }) {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | null = null;
+    let live = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (!live || reduce) return;
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+          Animated.timing(pulse, { toValue: 0.45, duration: 650, useNativeDriver: true }),
+        ]),
+      );
+      loop.start();
+    });
+    return () => {
+      live = false;
+      loop?.stop();
+    };
+  }, [pulse]);
+  return <Animated.View accessibilityLabel="Loading" style={{ width, height, borderRadius: 8, backgroundColor: colors.tint, opacity: pulse }} />;
+}
+
 const styles = StyleSheet.create({
   container: { gap: 16, paddingTop: 12, paddingBottom: 32 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   flex: { flex: 1, minWidth: 0 },
   center: { textAlign: "center" },
   tabular: { fontVariant: ["tabular-nums"] },
+  faded: { opacity: 0.5 },
   pressed: { opacity: 0.72 },
   blocked: { alignItems: "center", gap: 10, paddingVertical: 24 },
   stateHead: { gap: 6 },
