@@ -11,14 +11,14 @@ import { useAuth } from "@/lib/auth";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { ApiError, refreshCryptoKyc, startCryptoKyc, type CryptoKycStatus } from "@/lib/api";
 import { keepKyc, openVerifyPage, useCryptoKyc } from "@/lib/crypto-kyc";
-import { bvnOk, checkDetails, detailsToSend, KYC_SIGN_IN, kycErrorField, kycErrorText, maskBvn, NG_STATES, notPassedText, type DetailsErrors } from "@/lib/crypto-kyc-rules";
+import { bvnOk, checkDetails, detailsToSend, KYC_SIGN_IN, kycErrorField, kycErrorText, maskBvn, maskNin, NG_STATES, ninDigitsOk, notPassedText, type DetailsErrors } from "@/lib/crypto-kyc-rules";
 
 const { colors } = rider;
 
 /**
  * Verify to use crypto (21 Dec 2026), as the design canvas:
  *   1 of 3  Your details: the name from the profile (editable), date of birth, address, state
- *   2 of 3  Your BVN, and the consent box
+ *   2 of 3  Your BVN and NIN, and the consent box (the NIN is taken once here, 21 Dec 2026, so adding naira never asks)
  *   3 of 3  Prembly's selfie page, in the in-app browser
  * then Checking (the server asks Prembly; we ask the server), and Verified,
  * Try again or Rejected. The BVN is sent once, to our server, and never kept
@@ -52,6 +52,7 @@ export default function CryptoVerifyScreen() {
   const [address, setAddress] = useState("");
   const [state, setState] = useState("Lagos");
   const [bvn, setBvn] = useState("");
+  const [nin, setNin] = useState("");
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<DetailsErrors>({});
   const [error, setError] = useState<string | null>(null);
@@ -116,19 +117,20 @@ export default function CryptoVerifyScreen() {
 
   const start = async () => {
     const details = detailsToSend({ legalName, dob, address, state }, bvn, consent);
-    if (!details) {
+    if (!details || !ninDigitsOk(nin)) {
       const found = checkDetails({ legalName, dob, address, state });
       if (Object.keys(found).length) { setErrors(found); setStep("details"); return; }
-      setError(!bvnOk(bvn) ? "Your BVN is 11 digits." : "Tick the box to agree.");
+      setError(!bvnOk(bvn) ? "Your BVN is 11 digits." : !ninDigitsOk(nin) ? "Your NIN is 11 digits." : "Tick the box to agree.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
       const accessToken = await token();
-      const started = await startCryptoKyc({ accessToken, details });
+      const started = await startCryptoKyc({ accessToken, details: { ...details, nin } });
       sessionUrl.current = started.sessionUrl;
       setBvn("");
+      setNin("");
       setStep("checking");
       await openVerifyPage(started.sessionUrl).catch(() => setError("The selfie page didn't open. Tap below to open it again."));
       void check();
@@ -242,8 +244,8 @@ export default function CryptoVerifyScreen() {
           <View style={styles.flex} />
           <RText color={colors.muted} variant="smallBold">2 of 3</RText>
         </View>
-        <RText accessibilityRole="header" variant="title">Your BVN</RText>
-        <RText color={colors.muted}>Don&apos;t know it? Dial *565*0# from your bank-registered number.</RText>
+        <RText accessibilityRole="header" variant="title">Your BVN and NIN</RText>
+        <RText color={colors.muted}>Don&apos;t know your BVN? Dial *565*0# from your bank-registered number.</RText>
         <RInput
           autoComplete="off"
           keyboardType="number-pad"
@@ -255,9 +257,21 @@ export default function CryptoVerifyScreen() {
           valid={bvnOk(bvn)}
           value={bvn}
         />
+        <RInput
+          autoComplete="off"
+          keyboardType="number-pad"
+          label="NIN"
+          maxLength={11}
+          onChangeText={(t) => { setNin(maskNin(t)); setError(null); }}
+          placeholder="11 digits"
+          textContentType="none"
+          valid={ninDigitsOk(nin)}
+          value={nin}
+        />
+        <RText color={colors.muted} variant="small">Don&apos;t know your NIN? Dial *346# from the number on it.</RText>
         <RCard style={styles.note} tone="soft">
           <Ionicons color={colors.green} name="shield-checkmark-outline" size={20} />
-          <RText style={styles.flex} variant="small">Your BVN only confirms who you are. It can&apos;t be used to access your bank account.</RText>
+          <RText style={styles.flex} variant="small">Your BVN and NIN only confirm who you are. They can&apos;t be used to access your bank account.</RText>
         </RCard>
         <Pressable
           accessibilityRole="checkbox"
@@ -265,11 +279,11 @@ export default function CryptoVerifyScreen() {
           onPress={() => { setConsent((c) => !c); setError(null); }}
           style={styles.consent}>
           <Ionicons color={consent ? colors.orange : colors.muted} name={consent ? "checkbox" : "square-outline"} size={24} />
-          <RText style={styles.flex} variant="small">I agree to Wheelers verifying my BVN and selfie through our partner, Prembly.</RText>
+          <RText style={styles.flex} variant="small">I agree to Wheelers verifying my BVN, NIN and selfie through our partner, Prembly.</RText>
         </Pressable>
         <RLink onPress={() => router.push({ pathname: "/legal", params: { doc: "terms" } } as never)} title="Terms" />
         {error ? <RText color={colors.danger} variant="small">{error}</RText> : null}
-        <RButton disabled={!bvnOk(bvn) || !consent} loading={busy} onPress={() => void start()} title="Continue" />
+        <RButton disabled={!bvnOk(bvn) || !ninDigitsOk(nin) || !consent} loading={busy} onPress={() => void start()} title="Continue" />
         <RText color={colors.muted} style={styles.center} variant="small">Next, a quick selfie on Prembly&apos;s secure page.</RText>
       </RScreen>
     );

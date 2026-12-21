@@ -63,7 +63,7 @@ test('errors: our own words for every known refusal; a server sentence or a cras
 test('audit: Continue asks for Face ID and sends this phone\'s own address; a swapped wallet is refused in our words', () => {
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
   assert.match(src, /unlock\(userId, "Confirm your wallet"\)/);
-  assert.match(src, /createNairaOrder\(\{ accessToken, amountUsdc: get, walletAddress \}\)/);
+  assert.match(src, /createNairaOrder\(\{ accessToken, coin, amountNgn: ngn, walletAddress: keys\.stellar\.address \}\)/);
   assert.match(src, /"To your wallet"/);
   assert.match(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code: 'WALLET_MISMATCH' })), /isn't the one on your account/);
   assert.match(r.walletUnlockText('none'), /screen lock/);
@@ -88,4 +88,35 @@ test('Receive: the Naira and Crypto boxes show only when the server says Naira i
   const src = readFileSync(join(projectRoot, 'app/crypto-wallet/receive.tsx'), 'utf8');
   assert.match(src, /useNairaDeposit\(\)\.data\?\.enabled === true/);
   assert.match(src, /\/crypto-wallet\/naira/);
+});
+
+
+// Timi, 21 Dec 2026: pick USDC or XLM, type naira, see the account; no NIN and no "switch on USDC" wall here.
+test('naira screen: coin picker, naira in, one Face ID switches USDC on and makes the order', () => {
+  const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
+  assert.doesNotMatch(src, /s\.step === "usdc"\) return blocked/, 'no USDC wall');
+  assert.doesNotMatch(src, /payment partner/i, 'no partner talk');
+  assert.match(src, /enableStellarUsdcWith\(accessToken, keys, "main"\)/, 'the same keys switch USDC on');
+  assert.equal((src.match(/unlock\(userId/g) || []).length, 1, 'one Face ID');
+  assert.match(src, /accessibilityRole="radio"/);
+  assert.match(src, /"Account number", shown\.accountNumber/);
+  assert.equal(r.coinsFor(10_000, 463.85, 50), 21.45);
+  assert.equal(r.coinsFor(15_511.5, 1546.15, 50), 10, 'never a cent short from float error');
+  assert.deepEqual(r.orderStepText('done', 'XLM'), { title: 'XLM added', sub: "It's in your Stellar wallet." });
+  assert.equal(r.orderStepText('pay', 'XLM').title, 'Transfer to this account');
+  assert.match(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code: 'NEED_START' })), /1 XLM/);
+});
+
+test('Verify takes the NIN with the BVN, so adding naira never asks for it', () => {
+  const src = readFileSync(join(projectRoot, 'app/crypto-verify.tsx'), 'utf8');
+  assert.match(src, /label="NIN"/);
+  assert.match(src, /details: \{ \.\.\.details, nin \}/);
+  assert.match(src, /setNin\(""\)/, 'cleared once sent');
+  const kOut = join(dir, 'kyc_rules.cjs');
+  execFileSync('npx', ['esbuild', join(projectRoot, 'lib/crypto-kyc-rules.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${kOut}`], { cwd: projectRoot, stdio: 'pipe' });
+  const k = createRequire(import.meta.url)(kOut);
+  assert.equal(k.maskNin('123 456-78901x9'), '12345678901');
+  assert.equal(k.ninDigitsOk('12345678901'), true);
+  assert.equal(k.ninDigitsOk('1234567890'), false);
+  assert.match(k.kycErrorText(Object.assign(new Error('x'), { status: 422, code: 'NIN_OTHER_NAME' })), /isn't in your name/);
 });

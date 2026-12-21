@@ -250,6 +250,12 @@ export async function signAndSwap(accessToken: string, userId: string, q: OwnSwa
 export async function enableStellarUsdc(accessToken: string, userId: string, network: "test" | "main"): Promise<OwnSend> {
   const info = await ownSendInfo({ accessToken, chain: "stellar" });
   const keys = await unlock(userId, "Switch on USDC");
+  return enableStellarUsdcWith(accessToken, keys, network, info);
+}
+
+/** The same with keys already unlocked (the Naira screen: one Face ID switches USDC on and makes the order). */
+export async function enableStellarUsdcWith(accessToken: string, keys: ChainKeys, network: "test" | "main", known?: Record<string, unknown>): Promise<OwnSend> {
+  const info = known ?? (await ownSendInfo({ accessToken, chain: "stellar" }));
   const { xdr } = signStellar(
     { source: keys.stellar.address, sequence: String(info["sequence"]), fee: Number(big(info["baseFee"], 100n)), op: { type: "enableUsdc" }, network, maxTime: Math.floor(Date.now() / 1000) + 300 },
     keys.stellar.secret,

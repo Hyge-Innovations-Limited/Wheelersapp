@@ -117,7 +117,22 @@ export const KYC_ERROR_TEXT: Record<string, string> = {
   REFUSED: "We couldn't start the check with this BVN. Check it and try again.",
   UNAVAILABLE: "We couldn't start the check right now. Try again in a few minutes.",
   VERIFY_FIRST: "Verify your identity to create a crypto wallet.",
+  NIN: "Your NIN is 11 digits.",
+  NIN_NOT_FOUND: "We couldn't find this NIN. Check the 11 digits.",
+  NIN_OTHER_NAME: "This NIN isn't in your name. Check your NIN or your name.",
+  NIN_NOT_YOURS: "This isn't the NIN on your Wheelers account.",
+  NIN_IN_USE: "This NIN is already on another Wheelers account.",
+  NIN_SUSPENDED: "We couldn't verify this NIN. Check it and try again.",
+  NIN_TOO_MANY: "Too many NIN tries today. Try again tomorrow.",
+  NIN_UNCHECKED: "We couldn't check your NIN right now. Try again in a few minutes.",
 };
+
+/** NIN: 11 digits, nothing else kept while typing. */
+export function maskNin(text: string): string {
+  return text.replace(/\D/g, "").slice(0, 11);
+}
+
+export const ninDigitsOk = (nin: string) => /^\d{11}$/.test(nin);
 
 export const KYC_TRY_AGAIN = "We couldn't start the check right now. Try again in a few minutes.";
 export const KYC_OFFLINE = "You appear to be offline. Check your data connection and try again.";

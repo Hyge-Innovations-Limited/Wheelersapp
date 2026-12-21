@@ -20,6 +20,8 @@ const NAIRA_ERROR_TEXT: Record<string, string> = {
   NEED_NIN: "Confirm your NIN first.",
   NEED_WALLET: "Create your crypto wallet first.",
   NEED_USDC: "Switch on USDC on Stellar first.",
+  NEED_START: "Your Stellar wallet starts when 1 XLM arrives.",
+  COIN: "Pick USDC or XLM.",
   AMOUNT: "Enter an amount.",
   AMOUNT_LOW: "That amount is too small.",
   OVER_LIMIT: "That's more than you can add today.",
@@ -57,10 +59,15 @@ export function ninOk(text: string): boolean {
   return /^\d{11}$/.test(text.replace(/\s/g, ""));
 }
 
+/** Coins (USDC or XLM) for a naira amount at that coin's naira price, after Linq's fee; rounded down, as the server does. */
+export function coinsFor(ngn: number, rate: number | null, feeNgn: number): number {
+  return usdcFor(ngn, rate, feeNgn);
+}
+
 /** USDC for a naira amount at Linq's rate, after its fee; two places, rounded down so Linq never asks for more than typed. */
 export function usdcFor(ngn: number, rate: number | null, feeNgn: number): number {
   if (!rate || !Number.isFinite(ngn) || ngn <= feeNgn) return 0;
-  return Math.floor(((ngn - feeNgn) / rate) * 100) / 100;
+  return Math.floor(((ngn - feeNgn) / rate) * 100 + 1e-9) / 100;
 }
 
 /** Naira to pay for a USDC amount: what Linq will ask, fee included. */
@@ -69,8 +76,14 @@ export function ngnFor(usdc: number, rate: number | null, feeNgn: number): numbe
   return Math.round((usdc * rate + feeNgn) * 100) / 100;
 }
 
+/** The words for where an order stands; the coin goes in where it says USDC. */
+export function orderStepText(step: NairaOrderStep, coin: string = "USDC"): { title: string; sub: string } {
+  const w = ORDER_STEP_TEXT[step];
+  return { title: w.title.replace("USDC", coin), sub: w.sub.replace("USDC", coin) };
+}
+
 export const ORDER_STEP_TEXT: Record<NairaOrderStep, { title: string; sub: string }> = {
-  pay: { title: "Waiting for your transfer", sub: "Send the exact amount to the account below." },
+  pay: { title: "Transfer to this account", sub: "Send the exact amount from any Nigerian bank." },
   received: { title: "Payment received", sub: "Your USDC is on its way." },
   sending: { title: "Sending your USDC", sub: "It lands in your Stellar wallet in a few minutes." },
   done: { title: "USDC added", sub: "It's in your Stellar wallet." },

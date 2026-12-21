@@ -2925,6 +2925,8 @@ export interface CryptoKycDetails {
   address: string;
   state: string;
   bvn: string;
+  /** 11 digits, taken once here (21 Dec 2026): checked by Prembly, then given to our naira partner; never kept. */
+  nin?: string;
   consent: true;
 }
 
@@ -2941,14 +2943,17 @@ export async function refreshCryptoKyc(input: { accessToken: string }): Promise<
   return postJson("/crypto-kyc/refresh", {}, { accessToken: input.accessToken, fallbackError: "Could not check your verification." });
 }
 
-/** Naira → crypto through Linq (21 Dec 2026): the Naira box on Receive. USDC on Stellar only. */
+/** Naira → crypto through Linq (21 Dec 2026): the Naira box on Receive. USDC or XLM, on Stellar only (all Linq delivers). */
 export type NairaStep = "verify" | "email" | "nin" | "wallet" | "usdc" | "ready";
+export type NairaCoin = "USDC" | "XLM";
 export type NairaOrderStep = "pay" | "received" | "sending" | "done" | "expired" | "failed" | "refunding" | "refunded";
 export type NairaOrder = {
   id: string;
-  coin: "USDC";
+  coin: NairaCoin;
   chain: "stellar";
+  /** The coin amount, whichever coin (older servers sent only this). */
   amountUsdc: number;
+  amountCoin?: number;
   amountNgn: number;
   feeNgn: number;
   rate: number;
@@ -2970,8 +2975,13 @@ export type NairaStatus =
       chain: "stellar";
       /** NGN per USDC, Linq's live buying rate (null when it could not be read). */
       rate: number | null;
+      /** What the naira can become, with each one's naira price (null: none right now). Servers before 21 Dec: absent. */
+      coins?: { coin: NairaCoin; chain: "stellar"; rate: number | null }[];
+      /** The rider's Stellar account: started (has had 1 XLM) and USDC switched on; null when unknown. */
+      stellar?: { started: boolean | null; usdcOn: boolean | null };
       feeNgn: number;
       minUsdc: number;
+      minNgn?: number | null;
       dailyLimitNgn: number;
       leftTodayNgn: number;
       order: NairaOrder | null;
@@ -2985,8 +2995,9 @@ export async function confirmNairaNin(input: { accessToken: string; nin: string 
   return postJson("/wallet/own/naira/nin", { nin: input.nin }, { accessToken: input.accessToken, fallbackError: "Could not confirm your NIN." });
 }
 
-export async function createNairaOrder(input: { accessToken: string; amountUsdc: number; walletAddress: string }): Promise<NairaOrder> {
-  return postJson("/wallet/own/naira/order", { amountUsdc: input.amountUsdc, walletAddress: input.walletAddress }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
+/** Naira typed, the coin picked: the server works out the coins at Linq's rate and Linq gives the account. */
+export async function createNairaOrder(input: { accessToken: string; coin: NairaCoin; amountNgn: number; walletAddress: string }): Promise<NairaOrder> {
+  return postJson("/wallet/own/naira/order", { coin: input.coin, amountNgn: input.amountNgn, walletAddress: input.walletAddress }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
 }
 
 export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {
