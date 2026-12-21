@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BirthDateField } from "@/components/birth-date-field";
 import { RBack, RButton, RCard, RInput, RLink, RScreen, RText, rider } from "@/components/rider/kit";
 import { naira } from "@/constants/rider-theme";
 import { useAuth } from "@/lib/auth";
@@ -11,7 +12,6 @@ import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { ApiError, refreshCryptoKyc, startCryptoKyc, type CryptoKycStatus } from "@/lib/api";
 import { keepKyc, openVerifyPage, useCryptoKyc } from "@/lib/crypto-kyc";
 import { bvnOk, checkDetails, detailsToSend, KYC_SIGN_IN, kycErrorField, kycErrorText, maskBvn, NG_STATES, notPassedText, type DetailsErrors } from "@/lib/crypto-kyc-rules";
-import { maskDay } from "@/lib/day-input";
 
 const { colors } = rider;
 
@@ -207,15 +207,7 @@ export default function CryptoVerifyScreen() {
           onChangeText={(t) => { setLegalName(t); setErrors((e) => ({ ...e, legalName: undefined })); }}
           value={legalName}
         />
-        <RInput
-          error={errors.dob}
-          keyboardType="number-pad"
-          label="Date of birth"
-          maxLength={10}
-          onChangeText={(t) => { setDob(maskDay(t)); setErrors((e) => ({ ...e, dob: undefined })); }}
-          placeholder="DD/MM/YYYY"
-          value={dob}
-        />
+        <BirthDateField error={errors.dob} onChange={(d) => { setDob(d); setErrors((e) => ({ ...e, dob: undefined })); }} value={dob} />
         <RInput
           autoComplete="street-address"
           error={errors.address}
