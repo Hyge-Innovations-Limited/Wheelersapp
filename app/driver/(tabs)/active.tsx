@@ -30,7 +30,8 @@ function tripScreenFor(status: string): Href | null {
  * Everything in flight, in one place: the trip you're on, requests you
  * haven't answered, bids waiting on riders, negotiations mid-counter — and
  * any booking you walked away from, still here to come back to. Live work
- * lives HERE; History is only for what's finished, and is one tap away at the foot of the page.
+ * lives HERE; History is only for what's finished, one tap away at the top right, beside the title
+ * (Timi, 21 Dec 2026: it sat at the foot, wide, easy to miss).
  */
 export default function DriverActiveScreen() {
   const router = useRouter();
@@ -56,7 +57,23 @@ export default function DriverActiveScreen() {
     <AppScreen
       safeAreaEdges={['top', 'left', 'right']}
       contentStyle={[styles.container, { gap: responsive.scale(14) }]}>
-      <AppText variant="h1" numberOfLines={1}>Active</AppText>
+      <View style={styles.header}>
+        <AppText variant="h1" numberOfLines={1} style={styles.title}>Active</AppText>
+        <OnLight>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="History"
+          hitSlop={8}
+          onPress={() => router.push('/driver/(tabs)/history?tab=bids' as Href)}
+          style={({ pressed }) => [styles.history, pressed && styles.pressed]}>
+          <OnLight>
+          <Ionicons color={theme.colors.black} name="time-outline" size={20} />
+          <AppText variant="bodyMedium" numberOfLines={1}>History</AppText>
+          <Ionicons color={theme.colors.orange} name="chevron-forward" size={18} />
+          </OnLight>
+        </Pressable>
+        </OnLight>
+      </View>
 
       {currentRide && tripScreen ? (
         <OnLight>
@@ -114,18 +131,6 @@ export default function DriverActiveScreen() {
         <DriverRequestFeed fullHeight onEnded={ended.all} />
       )}
 
-      {/* History (Timi, 6 Dec 2026): under everything on this page, always in view, and big. */}
-      <OnLight>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => router.push('/driver/(tabs)/history?tab=bids' as Href)}
-        style={({ pressed }) => [styles.history, pressed && styles.pressed]}>
-        <OnLight>
-        <AppText variant="h2">History</AppText>
-        <Ionicons color={theme.colors.orange} name="chevron-forward" size={26} />
-        </OnLight>
-      </Pressable>
-      </OnLight>
       <TopUpSheet />
     </AppScreen>
   );
@@ -134,20 +139,29 @@ export default function DriverActiveScreen() {
 const styles = StyleSheet.create({
   container: {
     paddingTop: theme.spacing.lg,
-    // As tall as the screen and no taller: the list scrolls inside, History stays in view under it.
+    // As tall as the screen and no taller: the list scrolls inside.
     flex: 1,
   },
-  history: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 64,
+    gap: theme.spacing.sm,
+  },
+  title: {
+    flexShrink: 1,
+  },
+  // Small, at the top right, always in view (Timi, 21 Dec 2026).
+  history: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
     backgroundColor: theme.colors.white,
-    borderRadius: theme.radii.md,
+    borderRadius: 999,
     borderWidth: theme.borders.thick,
     borderColor: theme.colors.black,
-    paddingHorizontal: theme.spacing.md,
-    marginBottom: theme.spacing.md,
+    paddingHorizontal: 14,
   },
   tripCard: {
     flexDirection: 'row',
