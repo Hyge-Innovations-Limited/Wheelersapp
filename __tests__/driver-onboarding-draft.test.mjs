@@ -31,7 +31,7 @@ const halfway = {
   selfieUri: 'file:///selfie.jpg',
   selfieCheck: 'passed',
   vehicleInfo: { make: 'Toyota', model: 'Corolla', plate: 'LAG123XY', year: 2015, phone: '08030000000' },
-  vehiclePhotos: ['file:///car1.jpg', '', ''],
+  vehiclePhotos: ['file:///car1.jpg', '', '', ''],
 };
 const allThere = () => true;
 
@@ -40,7 +40,8 @@ test('what was filled in comes back for the same person, and Continue goes to th
   assert.deepEqual(back, halfway);
   assert.equal(firstUnfinishedStep(back, STEPS), 'phone', 'the code was not typed yet');
   assert.equal(firstUnfinishedStep({ ...back, phoneVerified: true }, STEPS), 'vehiclePhotos', 'the front alone is not enough: the back is needed too');
-  assert.equal(firstUnfinishedStep({ ...back, phoneVerified: true, vehiclePhotos: ['file:///car1.jpg', 'file:///car2.jpg', ''] }, STEPS), null, 'front and back are enough; the side is optional');
+  assert.equal(firstUnfinishedStep({ ...back, phoneVerified: true, vehiclePhotos: ['file:///car1.jpg', 'file:///car2.jpg', '', ''] }, STEPS), 'vehiclePhotos', 'front and back are not enough: the open boot is needed too');
+  assert.equal(firstUnfinishedStep({ ...back, phoneVerified: true, vehiclePhotos: ['file:///car1.jpg', 'file:///car2.jpg', '', 'file:///boot.jpg'] }, STEPS), null, 'front, back and boot are enough; the side is optional');
   assert.equal(firstUnfinishedStep(empty, STEPS), 'licence');
   assert.equal(draftHasProgress(empty), false);
   assert.equal(draftHasProgress(halfway), true);
@@ -48,11 +49,11 @@ test('what was filled in comes back for the same person, and Continue goes to th
 
 test('a photo the phone has thrown away is asked for again; the rest stays', () => {
   const gone = new Set(['file:///selfie.jpg', 'file:///car1.jpg']);
-  const three = { ...halfway, vehiclePhotos: ['file:///car1.jpg', 'file:///car2.jpg', 'file:///car3.jpg'] };
+  const three = { ...halfway, vehiclePhotos: ['file:///car1.jpg', 'file:///car2.jpg', 'file:///car3.jpg', 'file:///car4.jpg'] };
   const back = restoreDraft(draftFrom(three, 'driver-1', NOW), 'driver-1', NOW, (uri) => !gone.has(uri));
   assert.equal(back.selfieUri, null);
   assert.equal(back.selfieCheck, null, 'how a photo was taken goes with the photo');
-  assert.deepEqual(back.vehiclePhotos, ['', 'file:///car2.jpg', 'file:///car3.jpg'], 'the front is asked for again; the back and side keep their places');
+  assert.deepEqual(back.vehiclePhotos, ['', 'file:///car2.jpg', 'file:///car3.jpg', 'file:///car4.jpg'], 'the front is asked for again; the back, side and boot keep their places');
   assert.equal(back.licenceUri, 'file:///licence.pdf');
   assert.equal(back.legalDetails.legalName, 'Ada Obi');
   assert.equal(firstUnfinishedStep(back, STEPS), 'selfie');
@@ -78,8 +79,10 @@ test('a draft from when only the name was asked goes back to the details step fo
 test('a draft from before (seven loose car photos) keeps its first three as front, back and side', () => {
   const old = { ...halfway, vehiclePhotos: Array.from({ length: 7 }, (_, i) => `file:///old${i}.jpg`) };
   const back = restoreDraft(draftFrom(old, 'driver-1', NOW), 'driver-1', NOW, allThere);
-  assert.deepEqual(back.vehiclePhotos, ['file:///old0.jpg', 'file:///old1.jpg', 'file:///old2.jpg']);
+  assert.deepEqual(back.vehiclePhotos, ['file:///old0.jpg', 'file:///old1.jpg', 'file:///old2.jpg', ''], 'its fourth is not taken as the boot');
+  const beforeBoot = restoreDraft(draftFrom({ ...halfway, vehiclePhotos: ['file:///f.jpg', 'file:///b.jpg', 'file:///s.jpg'] }, 'driver-1', NOW), 'driver-1', NOW, allThere);
+  assert.deepEqual(beforeBoot.vehiclePhotos, ['file:///f.jpg', 'file:///b.jpg', 'file:///s.jpg', ''], 'a draft from before the boot keeps its side as the side; the boot is asked for');
   const none = restoreDraft(draftFrom({ ...halfway, vehiclePhotos: [] }, 'driver-1', NOW), 'driver-1', NOW, allThere);
   assert.deepEqual(none.vehiclePhotos, [], 'no photos stays no photos');
-  assert.equal(draftHasProgress({ ...empty, vehiclePhotos: ['', '', ''] }), false, 'three empty places are not progress');
+  assert.equal(draftHasProgress({ ...empty, vehiclePhotos: ['', '', '', ''] }), false, 'empty places are not progress');
 });

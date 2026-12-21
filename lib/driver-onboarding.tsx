@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback, ty
 import { File } from "expo-file-system";
 import { ApiError, resubmitDriverKyc, submitDriverKyc, uploadDriverKycPhoto } from "@/lib/api";
 import { sendKycApplication, type SentPhotos } from "@/lib/kyc-photos";
-import { carPhotosReady, carPhotosToSend, withCarPhoto } from "@/lib/car-photos";
+import { carPhotoPlacesToSend, carPhotosReady, carPhotosToSend, withCarPhoto } from "@/lib/car-photos";
 import { getAccessTokenWithRetry, getStoredLocalAccessToken, type AccessTokenGetter } from "@/lib/access-token";
 import { DRAFT_KEY, draftFrom, draftHasProgress, restoreDraft } from "@/lib/driver-onboarding-draft";
 import { KYC_STEP_LABELS, stepsToWalk, type KycStep } from "@/lib/kyc-steps";
@@ -226,6 +226,8 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
         : {};
 
       const selfieCheck = photos.selfie && data.selfieCheck ? { selfieCheck: data.selfieCheck } : {};
+      // Which photo is which (front, back, side, boot), in the order they are sent.
+      const places = photos.vehicle ? { vehiclePhotoPlaces: carPhotoPlacesToSend(data.vehiclePhotos) } : {};
 
       // One photo per request, then the application with their ids (lib/kyc-photos.ts), so a phone with
       // little memory never builds one huge request; a server from before that gets them all in one, as before.
@@ -235,12 +237,13 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
         answerOf: (error) => (error instanceof ApiError ? { status: error.status, code: error.code, message: error.message } : null),
         send: async (photoFields) => {
           if (data.fixSteps) {
-            await resubmitDriverKyc({ accessToken, ...photoFields, ...selfieCheck, ...vehicle });
+            await resubmitDriverKyc({ accessToken, ...photoFields, ...places, ...selfieCheck, ...vehicle });
             return;
           }
           await submitDriverKyc({
             accessToken,
             photos: photoFields,
+            ...places,
             ...selfieCheck,
             vehicleMake: data.vehicleInfo!.make,
             vehicleModel: data.vehicleInfo!.model,

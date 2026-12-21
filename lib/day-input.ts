@@ -35,7 +35,25 @@ export function isoToWords(iso: string | null | undefined): string {
   return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}` : "";
 }
 
+/** The day `months` months before `iso` (YYYY-MM-DD), the day of the month kept where it can be, as the server counts. */
+export function monthsBeforeIso(iso: string, months: number): string {
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const month = m - 1 - months;
+  const last = new Date(Date.UTC(y, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, month, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
 /** Has this day already gone? `today` is YYYY-MM-DD (the phone's own date). */
 export function isPast(iso: string, today: string = new Date().toISOString().slice(0, 10)): boolean {
   return iso < today;
+}
+
+/** What is wrong with the issue date typed, as the server would say it; undefined while it is still being typed or is fine. */
+export function issuedDateError(text: string, iso: string | null, maxAgeMonths: number | null, expiresIso: string | null, today: string = new Date().toISOString().slice(0, 10)): string | undefined {
+  if (!maxAgeMonths || text.length < 10) return undefined;
+  if (!iso) return "That is not a real date. Use day/month/year, e.g. 31/12/2026.";
+  if (iso > today) return "That day has not come yet.";
+  if (expiresIso && iso >= expiresIso) return "It must be issued before it expires.";
+  if (iso < monthsBeforeIso(today, maxAgeMonths)) return `That is over ${maxAgeMonths} months old. Get a new one, then send it.`;
+  return undefined;
 }

@@ -308,6 +308,22 @@ export default function DriverSettingsScreen() {
           </Pressable>
           <View style={[styles.menuDivider, dividerInset, { borderBottomColor: dividerColor }]} />
           <Pressable
+            onPress={() => router.push('/driver/change-car' as Href)}
+            style={({ pressed }) => [styles.menuItem, menuItemStyle, pressed && { backgroundColor: pressedBg }]}
+          >
+            <View style={[styles.menuIcon, menuIconStyle, { backgroundColor: theme.colors.orangeLight }]}>
+              <OnLight>
+              <MaterialIcons color={theme.colors.orange} name="directions-car" size={glyphSize} />
+              </OnLight>
+            </View>
+            <View style={styles.menuInfo}>
+              <AppText variant="bodyMedium">Change car</AppText>
+              <AppText variant="bodySmall" color={theme.colors.muted}>Got a new car? Send it for checking</AppText>
+            </View>
+            <ChevronRightIcon size={responsive.scale(18)} />
+          </Pressable>
+          <View style={[styles.menuDivider, dividerInset, { borderBottomColor: dividerColor }]} />
+          <Pressable
             onPress={() => router.push('/driver/my-posts' as Href)}
             style={({ pressed }) => [styles.menuItem, menuItemStyle, pressed && { backgroundColor: pressedBg }]}
           >

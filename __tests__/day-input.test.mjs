@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-day-input-')), 'bundle.cjs');
 execFileSync('npx', ['esbuild', join(projectRoot, 'lib/day-input.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
-const { maskDay, dayToIso, isoToDay, isoToWords, isPast } = createRequire(import.meta.url)(outFile);
+const { maskDay, dayToIso, isoToDay, isoToWords, isPast, monthsBeforeIso, issuedDateError } = createRequire(import.meta.url)(outFile);
 
 test('the slashes are typed for the driver, and nothing but digits gets in', () => {
   assert.equal(maskDay('3'), '3');
@@ -50,4 +50,23 @@ test('a date before today has passed; today itself has not', () => {
   assert.equal(isPast('2026-10-12', '2026-10-13'), true);
   assert.equal(isPast('2026-10-13', '2026-10-13'), false);
   assert.equal(isPast('2027-01-01', '2026-10-13'), false);
+});
+
+test('months before a day, as the server counts them (the 31st falls to the month\'s last day)', () => {
+  assert.equal(monthsBeforeIso('2026-12-21', 6), '2026-06-21');
+  assert.equal(monthsBeforeIso('2026-08-31', 6), '2026-02-28');
+  assert.equal(monthsBeforeIso('2027-03-15', 6), '2026-09-15');
+});
+
+test('issue date (roadworthiness, VIO): not in the future, before the expiry, not over the months; quiet while typing', () => {
+  const today = '2026-12-21';
+  const check = (text, expires = null) => issuedDateError(text, dayToIso(text), 6, expires, today);
+  assert.equal(check('21/06/20'), undefined, 'still typing');
+  assert.equal(check('31/02/2026'), 'That is not a real date. Use day/month/year, e.g. 31/12/2026.');
+  assert.equal(check('22/12/2026'), 'That day has not come yet.');
+  assert.equal(check('20/06/2026'), 'That is over 6 months old. Get a new one, then send it.');
+  assert.equal(check('21/06/2026'), undefined, 'exactly six months is fine');
+  assert.equal(check('01/12/2026', '2026-12-01'), 'It must be issued before it expires.');
+  assert.equal(check('01/12/2026', '2027-12-01'), undefined);
+  assert.equal(issuedDateError('20/06/2020', '2020-06-20', null, null, today), undefined, 'a paper with no age limit is never checked');
 });

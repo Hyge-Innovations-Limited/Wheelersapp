@@ -14,7 +14,7 @@ import { FlowHeader } from '@/components/flow-header';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { getDriverPapers, sendDriverPaper, type DriverPaper } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { dayToIso, isPast, isoToDay, isoToWords, maskDay } from '@/lib/day-input';
+import { dayToIso, isPast, isoToDay, isoToWords, issuedDateError, maskDay } from '@/lib/day-input';
 import { MAX_PAPER_BYTES, papersError } from '@/lib/driver-papers';
 import { useResponsive } from '@/lib/responsive';
 import { theme } from '@/theme';
@@ -22,8 +22,9 @@ import { theme } from '@/theme';
 /**
  * Send one paper: a photo taken now, one from the gallery, or a PDF. A paper
  * that runs out asks for its expiry date (and is refused if that has passed);
- * one with a number worth keeping offers a box for it. Sending replaces
- * whatever was sent for this paper before.
+ * one that must be recent (roadworthiness, VIO: Timi, 21 Dec 2026) asks for its
+ * issue date and is refused if over its months old; one with a number worth
+ * keeping offers a box for it. Sending replaces whatever was sent for this paper before.
  */
 export default function DriverPaperUploadScreen() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function DriverPaperUploadScreen() {
   const [fileUri, setFileUri] = useState<string | null>(null);
   const [fileKind, setFileKind] = useState<'image' | 'pdf'>('image');
   const [expires, setExpires] = useState('');
+  const [issued, setIssued] = useState('');
   const [number, setNumber] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -51,7 +53,10 @@ export default function DriverPaperUploadScreen() {
         setPaper(found);
         // Renewing: the number usually stays, the date never does.
         setNumber(found.document?.number ?? '');
-        if (found.document?.state === 'rejected') setExpires(isoToDay(found.document.expiresOn));
+        if (found.document?.state === 'rejected') {
+          setExpires(isoToDay(found.document.expiresOn));
+          setIssued(isoToDay(found.document.issuedOn));
+        }
       } catch (e) {
         if (active) setLoadError(papersError(e, 'Could not load this paper. Go back and try again.'));
       }
@@ -110,7 +115,11 @@ export default function DriverPaperUploadScreen() {
     ? undefined
     : !expiresIso ? 'That is not a real date. Use day/month/year, e.g. 31/12/2027.'
       : isPast(expiresIso) ? 'That date has passed. Send the renewed one.' : undefined;
-  const ready = Boolean(fileUri) && (!paper?.expires || (expiresIso !== null && !dateError));
+  const maxAge = paper?.maxAgeMonths ?? null;
+  const issuedIso = dayToIso(issued);
+  const issuedError = issuedDateError(issued, issuedIso, maxAge, paper?.expires ? expiresIso : null);
+  const ready = Boolean(fileUri) && (!paper?.expires || (expiresIso !== null && !dateError))
+    && (!maxAge || (issuedIso !== null && !issuedError));
 
   async function send() {
     if (!paper || !fileUri || !ready || sending) return;
@@ -123,6 +132,7 @@ export default function DriverPaperUploadScreen() {
         type: paper.type,
         file: await new File(fileUri).base64(),
         ...(paper.expires && expiresIso ? { expiresOn: expiresIso } : {}),
+        ...(maxAge && issuedIso ? { issuedOn: issuedIso } : {}),
         ...(paper.numbered && number.trim() ? { number: number.trim() } : {}),
       });
       router.back();
@@ -224,6 +234,18 @@ export default function DriverPaperUploadScreen() {
                 keyboardType="number-pad"
                 maxLength={10}
                 error={dateError}
+              />
+            ) : null}
+            {maxAge ? (
+              <AppInput
+                label="Date issued"
+                hint={`Not over ${maxAge} months old: day/month/year`}
+                placeholder="DD/MM/YYYY"
+                value={issued}
+                onChangeText={(text) => setIssued(maskDay(text))}
+                keyboardType="number-pad"
+                maxLength={10}
+                error={issuedError}
               />
             ) : null}
             {paper.numbered ? (

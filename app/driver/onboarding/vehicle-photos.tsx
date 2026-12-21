@@ -7,15 +7,17 @@ import { AppScreen } from "@/components/app-screen";
 import { AppText, OnLight } from "@/components/app-text";
 import { FlowHeader } from "@/components/flow-header";
 import { theme } from "@/theme";
-import { CAR_PHOTO_SLOTS, carPhotosReady } from "@/lib/car-photos";
+import { CAR_PHOTO_ORDER, CAR_PHOTO_SLOTS, carPhotosReady } from "@/lib/car-photos";
 import { useDriverOnboarding } from "@/lib/driver-onboarding";
 import { useKycStep } from "@/lib/use-kyc-step";
 
 const DONE_GREEN = "#0B7A55";
 
 /**
- * Car photos (Timi, 14 Dec 2026; was 7 to 10 loose photos): three big places,
- * front, back and a side view. Front and back are needed; the side is optional.
+ * Car photos (Timi, 14 Dec 2026; was 7 to 10 loose photos): big places for the
+ * front, the back, the open boot (21 Dec 2026) and a side view. Front, back and
+ * boot are needed; the side is optional. Taken with the camera only, never from
+ * the gallery (Timi, 21 Dec 2026: "drivers should snap"). A tap opens the camera.
  * Big text and big places to tap: many drivers are older.
  */
 export default function VehiclePhotosScreen() {
@@ -34,35 +36,34 @@ export default function VehiclePhotosScreen() {
     if (!result.canceled && result.assets[0]) setCarPhoto(index, result.assets[0].uri);
   }
 
-  async function fromGallery(index: number) {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.5, allowsMultipleSelection: false });
-    if (!result.canceled && result.assets[0]) setCarPhoto(index, result.assets[0].uri);
-  }
-
+  /** Straight to the camera; only a taken optional photo asks first, so it can be removed. */
   function choose(index: number) {
     const slot = CAR_PHOTO_SLOTS[index]!;
-    const taken = Boolean(photos[index]);
+    if (!(photos[index] && slot.optional)) {
+      void fromCamera(index);
+      return;
+    }
     Alert.alert(`${slot.label} of the car`, undefined, [
-      { text: taken ? "Take it again" : "Take photo", onPress: () => void fromCamera(index) },
-      { text: "From gallery", onPress: () => void fromGallery(index) },
-      ...(taken && slot.optional ? [{ text: "Remove", style: "destructive" as const, onPress: () => setCarPhoto(index, null) }] : []),
+      { text: "Take it again", onPress: () => void fromCamera(index) },
+      { text: "Remove", style: "destructive" as const, onPress: () => setCarPhoto(index, null) },
       { text: "Cancel", style: "cancel" as const },
     ]);
   }
 
   return (
     <AppScreen scroll contentStyle={styles.container}>
-      <FlowHeader title="Car photos" subtitle="Front and back. Side if you can." showBack progress={step.progress} />
+      <FlowHeader title="Car photos" subtitle="Front, back and the open boot. Side if you can." showBack progress={step.progress} />
 
       <View style={styles.list}>
-        {CAR_PHOTO_SLOTS.map((slot, index) => {
+        {CAR_PHOTO_ORDER.map((index) => {
+          const slot = CAR_PHOTO_SLOTS[index]!;
           const uri = photos[index];
           return (
             <Pressable
               key={slot.key}
               onPress={() => choose(index)}
               accessibilityRole="button"
-              accessibilityLabel={`${slot.label} of the car${slot.optional ? ", optional" : ""}${uri ? ", done. Tap to take it again" : ". Take photo"}`}
+              accessibilityLabel={`${slot.label} of the car${slot.optional ? ", optional" : ""}${uri ? ", done. Tap to take it again" : `. ${slot.hint ? `${slot.hint}, take photo` : "Take photo"}`}`}
               style={({ pressed }) => [styles.tile, uri ? styles.tileDone : styles.tileEmpty, pressed ? styles.pressed : null]}>
               <OnLight>
                 {uri ? (
@@ -92,7 +93,7 @@ export default function VehiclePhotosScreen() {
                       <AppText variant="bodySmall" color={theme.colors.muted} style={styles.again} numberOfLines={1}>Tap to take again</AppText>
                     </>
                   ) : (
-                    <AppText variant="bodyMedium" color={theme.colors.black} style={styles.state}>Take photo</AppText>
+                    <AppText variant="bodyMedium" color={theme.colors.black} style={styles.state}>{slot.hint ? `${slot.hint}, take photo` : "Take photo"}</AppText>
                   )}
                 </View>
               </OnLight>

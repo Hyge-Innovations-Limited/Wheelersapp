@@ -91,10 +91,15 @@ export function restoreDraft(
     selfieUri: photo(parsed.selfieUri),
     // Only with the photo it was taken with.
     selfieCheck: photo(parsed.selfieUri) && (parsed.selfieCheck === "passed" || parsed.selfieCheck === "skipped" || parsed.selfieCheck === "unavailable") ? parsed.selfieCheck : null,
-    // Front, back, side keep their places; a photo the phone threw away leaves its place empty.
-    // A draft from before (7 to 10 loose photos) keeps its first three.
+    // Front, back, side, boot keep their places; a photo the phone threw away leaves its place empty.
+    // A draft from before (7 to 10 loose photos) keeps its first three; one from before the boot has none.
     vehiclePhotos: Array.isArray(parsed.vehiclePhotos) && parsed.vehiclePhotos.some((value) => photo(value) !== null)
-      ? CAR_PHOTO_SLOTS.map((_, i) => photo((parsed.vehiclePhotos as unknown[])[i]) ?? "")
+      ? CAR_PHOTO_SLOTS.map((slot, i) => {
+        const list = parsed.vehiclePhotos as unknown[];
+        // A loose list's fourth photo was never of the open boot.
+        if (slot.key === "boot" && list.length > CAR_PHOTO_SLOTS.length) return "";
+        return photo(list[i]) ?? "";
+      })
       : [],
     vehicleInfo:
       make && model && plate && typeof car?.year === "number"

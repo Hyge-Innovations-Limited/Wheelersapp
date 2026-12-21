@@ -1848,6 +1848,8 @@ export async function submitDriverKyc(input: {
   accessToken: string;
   /** The ids of photos sent one by one, or the photos themselves (base64, for a server from before /drivers/kyc/photo). Sent as they are. */
   photos: KycPhotoIds | KycPhotoImages;
+  /** The place of each car photo (front, back, side, boot), in the order they are sent. */
+  vehiclePhotoPlaces?: string[];
   /** How the selfie was taken: with the face check passed, without it, or on a phone without it. */
   selfieCheck?: "passed" | "skipped" | "unavailable";
   vehicleMake: string;
@@ -1868,6 +1870,7 @@ export async function submitDriverKyc(input: {
       licenceNumber: input.licenceNumber,
       licenceExpiresOn: input.licenceExpiresOn,
       ...input.photos,
+      ...(input.vehiclePhotoPlaces ? { vehiclePhotoPlaces: input.vehiclePhotoPlaces } : {}),
       ...(input.selfieCheck ? { selfieCheck: input.selfieCheck } : {}),
       vehicleMake: input.vehicleMake,
       vehicleModel: input.vehicleModel,
@@ -1897,6 +1900,8 @@ export async function resubmitDriverKyc(input: {
   licencePhoto?: string;
   selfiePhoto?: string;
   vehiclePhotos?: string[];
+  /** The place of each car photo (front, back, side, boot), in the order they are sent. */
+  vehiclePhotoPlaces?: string[];
   vehicleMake?: string;
   vehicleModel?: string;
   vehiclePlate?: string;
@@ -1949,11 +1954,15 @@ export interface DriverPaper {
   expires: boolean;
   /** It has a number worth keeping (a policy or permit number). */
   numbered: boolean;
+  /** Its issue date is asked for, and one older than this many months is refused (roadworthiness, VIO). Newer servers. */
+  maxAgeMonths?: number | null;
   document: {
     state: DriverPaperState;
     number: string | null;
     /** YYYY-MM-DD */
     expiresOn: string | null;
+    /** YYYY-MM-DD; newer servers. */
+    issuedOn?: string | null;
     uploadedAt: string;
     rejectionReason: string | null;
     expiringSoon: boolean;
@@ -2005,12 +2014,79 @@ export async function sendDriverPaper(input: {
   file: string;
   /** YYYY-MM-DD, for a paper that runs out. */
   expiresOn?: string;
+  /** YYYY-MM-DD, for a paper with maxAgeMonths. */
+  issuedOn?: string;
   number?: string;
 }): Promise<DriverPapersResponse> {
   const { accessToken, ...body } = input;
   return postJson<DriverPapersResponse>("/drivers/papers", body, {
     accessToken,
     fallbackError: "Could not send that paper.",
+  });
+}
+
+// ─── New car (Settings → Change car) ─────────────────────────────
+
+export interface DriverCar { vehicleMake: string | null; vehicleModel: string | null; vehiclePlate: string | null; vehicleYear: number | null }
+
+export interface VehicleChange {
+  id: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  vehicleMake: string;
+  vehicleModel: string;
+  vehiclePlate: string;
+  vehicleYear: number;
+  /** Why it was sent back. */
+  reason: string | null;
+  sentAt: string;
+  decidedAt: string | null;
+}
+
+export interface VehicleChangeResponse {
+  current: DriverCar;
+  /** The latest new car sent, if any. */
+  change: VehicleChange | null;
+  /** The papers a car needs, needed ones first (a paper here has no document). */
+  needs: Array<{ key: string; label: string; required: boolean; papers: Array<Omit<DriverPaper, "document">> }>;
+  places: string[];
+}
+
+export async function getVehicleChange(input: { accessToken: string }): Promise<VehicleChangeResponse> {
+  return getJson<VehicleChangeResponse>("/drivers/vehicle-change", {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load your car.",
+  });
+}
+
+/** One photo of the new car (base64), taken with the camera; the id to name it with. */
+export async function uploadVehicleChangePhoto(input: { accessToken: string; place: string; image: string }): Promise<{ photo: string }> {
+  return postJson<{ photo: string }>("/drivers/vehicle-change/photo", { place: input.place, image: input.image }, {
+    accessToken: input.accessToken,
+    fallbackError: "That photo was not sent. Please try again.",
+  });
+}
+
+/** One paper for the new car (photo or PDF, base64); the id to name it with. */
+export async function uploadVehicleChangePaper(input: { accessToken: string; type: string; file: string }): Promise<{ paper: string }> {
+  return postJson<{ paper: string }>("/drivers/vehicle-change/paper", { type: input.type, file: input.file }, {
+    accessToken: input.accessToken,
+    fallbackError: "That paper was not sent. Please try again.",
+  });
+}
+
+export async function sendVehicleChange(input: {
+  accessToken: string;
+  vehicleMake: string;
+  vehicleModel: string;
+  vehiclePlate: string;
+  vehicleYear: number;
+  photos: Array<{ place: string; photo: string }>;
+  papers: Array<{ type: string; paper: string; expiresOn?: string; issuedOn?: string; number?: string }>;
+}): Promise<{ change: VehicleChange }> {
+  const { accessToken, ...body } = input;
+  return postJson<{ change: VehicleChange }>("/drivers/vehicle-change", body, {
+    accessToken,
+    fallbackError: "Your new car was not sent. Please try again.",
   });
 }
 
