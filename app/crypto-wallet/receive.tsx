@@ -66,26 +66,47 @@ export default function CryptoReceiveScreen() {
       {!wallet || !me?.enabled ? (
         <RText color={colors.muted}>Your wallet is not ready yet.</RText>
       ) : choosing ? (
-        <View style={styles.boxes}>
+        <View style={styles.ways}>
+          <RText color={colors.muted} variant="bodyBold">How do you want to add money?</RText>
           <Pressable
             accessibilityHint="Pay naira by bank transfer and get USDC"
+            accessibilityLabel="Naira, bank transfer, you get USDC"
             accessibilityRole="button"
             onPress={() => router.push("/crypto-wallet/naira" as never)}
-            style={({ pressed }) => [styles.box, pressed ? styles.pressed : null]}
+            style={({ pressed }) => [styles.way, pressed ? styles.pressed : null]}
           >
-            <View style={styles.boxIcon}><Ionicons color={colors.orange} name="business-outline" size={24} /></View>
-            <RText variant="bodyBold">Naira</RText>
-            <RText color={colors.muted} variant="small">Bank transfer</RText>
+            <View style={styles.nairaLogo}><RText style={styles.nairaSign}>₦</RText></View>
+            <View style={styles.flex}>
+              <RText variant="heading">Naira</RText>
+              <RText color={colors.muted} variant="small">Bank transfer</RText>
+              <View style={styles.getRow}>
+                <RText color={colors.muted} variant="small">You get</RText>
+                <OwnCoinDot coin="USDC" size={16} />
+                <RText variant="smallBold">USDC</RText>
+              </View>
+            </View>
+            <Ionicons color={colors.muted} name="chevron-forward" size={20} />
           </Pressable>
           <Pressable
             accessibilityHint="Get crypto from another wallet"
+            accessibilityLabel="Crypto, from another wallet on Stellar, Solana or Base"
             accessibilityRole="button"
             onPress={() => setCrypto(true)}
-            style={({ pressed }) => [styles.box, pressed ? styles.pressed : null]}
+            style={({ pressed }) => [styles.way, pressed ? styles.pressed : null]}
           >
-            <View style={styles.boxIcon}><Ionicons color={colors.orange} name="wallet-outline" size={24} /></View>
-            <RText variant="bodyBold">Crypto</RText>
-            <RText color={colors.muted} variant="small">From another wallet</RText>
+            <View style={styles.chainStack}>
+              <View style={[styles.stackDot, styles.stackA]}><ChainDot chain="stellar" size={30} /></View>
+              <View style={[styles.stackDot, styles.stackB]}><ChainDot chain="solana" size={30} /></View>
+              <View style={[styles.stackDot, styles.stackC]}><ChainDot chain="base" size={30} /></View>
+            </View>
+            <View style={styles.flex}>
+              <RText variant="heading">Crypto</RText>
+              <RText color={colors.muted} variant="small">From another wallet</RText>
+              <View style={styles.getRow}>
+                <RText color={colors.muted} variant="small">Stellar · Solana · Base</RText>
+              </View>
+            </View>
+            <Ionicons color={colors.muted} name="chevron-forward" size={20} />
           </Pressable>
         </View>
       ) : !chain ? (
@@ -167,9 +188,16 @@ const styles = StyleSheet.create({
   netLine: { borderBottomWidth: 1, borderBottomColor: colors.line },
   coins: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 3 },
   pressed: { opacity: 0.72 },
-  boxes: { flexDirection: "row", gap: 12 },
-  box: { flex: 1, minWidth: 0, gap: 4, backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.line, padding: 16, minHeight: 132 },
-  boxIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.orangeSoft, alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  ways: { gap: 12 },
+  way: { flexDirection: "row", alignItems: "center", gap: 16, backgroundColor: colors.card, borderRadius: 22, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 18, paddingVertical: 20, minHeight: 112 },
+  nairaLogo: { width: 60, height: 60, borderRadius: 30, backgroundColor: "#008751", alignItems: "center", justifyContent: "center" },
+  nairaSign: { color: "#FFFFFF", fontSize: 30, lineHeight: 36, fontWeight: "800" },
+  chainStack: { width: 60, height: 60 },
+  stackDot: { position: "absolute", borderRadius: 18, borderWidth: 3, borderColor: colors.card, backgroundColor: colors.card },
+  stackA: { left: 0, top: 0 },
+  stackB: { right: 0, top: 6 },
+  stackC: { left: 12, bottom: 0 },
+  getRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 6 },
   card: { alignItems: "center", gap: 14, paddingVertical: 22 },
   qrBox: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 6, borderWidth: 1, borderColor: colors.line },
   takes: { flexDirection: "row", alignItems: "center", gap: 6 },

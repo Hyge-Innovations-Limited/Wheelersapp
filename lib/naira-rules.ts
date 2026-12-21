@@ -25,6 +25,7 @@ const NAIRA_ERROR_TEXT: Record<string, string> = {
   OVER_LIMIT: "That's more than you can add today.",
   ORDER_OPEN: "Finish your last deposit first.",
   UNAVAILABLE: "We couldn't reach our partner. Try again in a few minutes.",
+  WALLET_MISMATCH: "This phone's wallet isn't the one on your account. Import your words on this phone first.",
   TOO_MANY: "Too many tries. Try again later.",
 };
 
@@ -42,6 +43,13 @@ export function nairaErrorText(error: unknown): string {
   if (status === null && OFFLINE.test(message)) return NAIRA_OFFLINE;
   if (status === null && message === NAIRA_SIGN_IN) return NAIRA_SIGN_IN;
   return NAIRA_TRY_AGAIN;
+}
+
+/** When the wallet would not open for the order: no screen lock, an old build, or no words on this phone. */
+export function walletUnlockText(reason: "none" | "missing" | "cancelled" | null): string {
+  if (reason === "none") return "Set a screen lock (passcode, Face ID or fingerprint) on this phone first.";
+  if (reason === "missing") return "Update Wheelers from the store to use your crypto wallet on this phone.";
+  return "This phone doesn't hold your wallet. Import your words first.";
 }
 
 /** NIN: 11 digits, spaces allowed while typing. */

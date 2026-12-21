@@ -60,6 +60,17 @@ test('errors: our own words for every known refusal; a server sentence or a cras
   assert.equal(r.nairaErrorText(new Error('Please sign in again.')), 'Please sign in again.');
 });
 
+test('audit: Continue asks for Face ID and sends this phone\'s own address; a swapped wallet is refused in our words', () => {
+  const src = readFileSync(join(projectRoot, 'app/crypto-wallet/naira.tsx'), 'utf8');
+  assert.match(src, /unlock\(userId, "Confirm your wallet"\)/);
+  assert.match(src, /createNairaOrder\(\{ accessToken, amountUsdc: get, walletAddress \}\)/);
+  assert.match(src, /"To your wallet"/);
+  assert.match(r.nairaErrorText(Object.assign(new Error('x'), { status: 409, code: 'WALLET_MISMATCH' })), /isn't the one on your account/);
+  assert.match(r.walletUnlockText('none'), /screen lock/);
+  assert.match(r.walletUnlockText('missing'), /Update Wheelers/);
+  assert.match(r.walletUnlockText(null), /Import your words/);
+});
+
 test('every order step has its words', () => {
   for (const step of ['pay', 'received', 'sending', 'done', 'expired', 'failed', 'refunding', 'refunded']) {
     assert.ok(r.ORDER_STEP_TEXT[step]?.title && r.ORDER_STEP_TEXT[step]?.sub, step);

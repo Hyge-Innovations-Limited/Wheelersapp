@@ -9,7 +9,9 @@ import { naira } from "@/constants/rider-theme";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { confirmNairaNin, createNairaOrder, getNairaOrder, type NairaOrder } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { keepNaira, nairaErrorText, ninOk, ORDER_STEP_TEXT, usdcFor, useNairaDeposit } from "@/lib/naira-deposit";
+import { keepNaira, nairaErrorText, ninOk, ORDER_STEP_TEXT, usdcFor, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { unlock, WalletLocked } from "@/lib/own-wallet/vault";
+import { signedIn } from "@/lib/own-wallet/wallet";
 
 const { colors } = rider;
 const usdc = (n: number) => `${n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDC`;
@@ -89,12 +91,23 @@ export default function NairaDepositScreen() {
   const get = s ? usdcFor(ngn, s.rate, s.feeNgn) : 0;
   const tooLow = s ? get > 0 && get < s.minUsdc : false;
   const tooHigh = s ? ngn > s.leftTodayNgn : false;
+  // Face ID first, then the address this phone's own words make goes with the order: the server makes it only
+  // when that is the wallet kept for the account, so a wallet swapped behind the rider's back never gets the coins.
   const start = async () => {
     if (!s || !get || tooLow || tooHigh) return;
     setBusy(true);
     setError(null);
     try {
-      setOrder(await createNairaOrder({ accessToken: await token(), amountUsdc: get }));
+      const { accessToken, userId } = await signedIn(getAccessToken);
+      let walletAddress: string;
+      try {
+        walletAddress = (await unlock(userId, "Confirm your wallet")).stellar.address;
+      } catch (e) {
+        if (e instanceof WalletLocked && e.reason === "cancelled") return;
+        setError(walletUnlockText(e instanceof WalletLocked ? e.reason : null));
+        return;
+      }
+      setOrder(await createNairaOrder({ accessToken, amountUsdc: get, walletAddress }));
       setAmount("");
       void query.refresh?.();
     } catch (e) {
@@ -167,6 +180,7 @@ export default function NairaDepositScreen() {
         ) : null}
         <RCard style={styles.payCard}>
           {row("You get", usdc(shown.amountUsdc))}
+          {shown.walletAddress ? row("To your wallet", `${shown.walletAddress.slice(0, 4)}…${shown.walletAddress.slice(-4)}`) : null}
           {row("Rate", `$1 = ${naira(shown.rate)}`)}
           {shown.feeNgn ? row("Fee", naira(shown.feeNgn)) : null}
         </RCard>

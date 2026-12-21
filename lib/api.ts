@@ -2956,6 +2956,8 @@ export type NairaOrder = {
   accountNumber: string;
   accountName: string;
   expiresAt: string;
+  /** Where the USDC goes: the Stellar address kept for the account (the phone's own, checked when it was made). */
+  walletAddress: string;
   step: NairaOrderStep;
   createdAt: string;
 };
@@ -2983,8 +2985,8 @@ export async function confirmNairaNin(input: { accessToken: string; nin: string 
   return postJson("/wallet/own/naira/nin", { nin: input.nin }, { accessToken: input.accessToken, fallbackError: "Could not confirm your NIN." });
 }
 
-export async function createNairaOrder(input: { accessToken: string; amountUsdc: number }): Promise<NairaOrder> {
-  return postJson("/wallet/own/naira/order", { amountUsdc: input.amountUsdc }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
+export async function createNairaOrder(input: { accessToken: string; amountUsdc: number; walletAddress: string }): Promise<NairaOrder> {
+  return postJson("/wallet/own/naira/order", { amountUsdc: input.amountUsdc, walletAddress: input.walletAddress }, { accessToken: input.accessToken, fallbackError: "Could not start the deposit." });
 }
 
 export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {
