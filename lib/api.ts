@@ -2907,8 +2907,10 @@ export type CryptoKycStatus =
       tier: number;
       dailyLimitNgn: number;
       attemptsLeft: number;
-      /** Why it failed or was rejected, written for the rider. */
+      /** Rejected: the line Timi or Ike wrote for the rider. (Failed: use reasonCode.) */
       reason: string | null;
+      /** Failed: NO_MATCH or IN_USE (older servers send none). */
+      reasonCode?: string | null;
       verifiedAt: string | null;
       /** The name from the profile (or the one used last time): editable on Details. */
       prefill: { legalName: string };

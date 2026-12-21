@@ -94,3 +94,75 @@ export function cryptoGate(kyc: KycLike | null | undefined, hasWallet: boolean):
     default: return "verify";
   }
 }
+
+/* ── What a rider is told when something goes wrong ────────────────────────
+ * Our own words for each thing the server can refuse, by its code. A server
+ * sentence is never shown as it came: anything not in this list (a bug, a
+ * partner's refusal, a status line) gets one plain line instead. */
+
+export const KYC_ERROR_TEXT: Record<string, string> = {
+  NAME: "Enter your full legal name: first and last name.",
+  DOB: "Enter your date of birth.",
+  AGE: "You must be 18 or older.",
+  ADDRESS: "Enter your home address.",
+  STATE: "Pick your state.",
+  BVN: "Your BVN is 11 digits.",
+  CONSENT: "Tick the box to agree.",
+  NEED_EMAIL: "Add your email first.",
+  IN_USE: "This BVN is already verified on another Wheelers account.",
+  TOO_MANY: "No attempts left today. Try again tomorrow.",
+  IN_REVIEW: "We're already checking your details.",
+  ALREADY: "You're already verified.",
+  NOT_AVAILABLE: "Crypto is not available yet.",
+  REFUSED: "We couldn't start the check with this BVN. Check it and try again.",
+  UNAVAILABLE: "We couldn't start the check right now. Try again in a few minutes.",
+  VERIFY_FIRST: "Verify your identity to create a crypto wallet.",
+};
+
+export const KYC_TRY_AGAIN = "We couldn't start the check right now. Try again in a few minutes.";
+export const KYC_OFFLINE = "You appear to be offline. Check your data connection and try again.";
+export const KYC_SIGN_IN = "Please sign in again.";
+
+const OFFLINE = /network request failed|could not reach|failed to fetch|timed out|timeout|offline|internet/i;
+
+/** The line to show for a failure in the verify flow: always ours, never the server's raw text. */
+export function kycErrorText(error: unknown): string {
+  const e = (error && typeof error === "object" ? error : {}) as { code?: unknown; status?: unknown; message?: unknown };
+  const code = typeof e.code === "string" ? e.code : null;
+  if (code && Object.prototype.hasOwnProperty.call(KYC_ERROR_TEXT, code)) return KYC_ERROR_TEXT[code]!;
+  const status = typeof e.status === "number" ? e.status : null;
+  if (status === 401) return KYC_SIGN_IN;
+  if (status === 429) return "Too many tries. Try again later.";
+  const message = error instanceof Error ? error.message : typeof e.message === "string" ? e.message : typeof error === "string" ? error : "";
+  if (status === null && OFFLINE.test(message)) return KYC_OFFLINE;
+  if (status === null && message === KYC_SIGN_IN) return KYC_SIGN_IN;
+  return KYC_TRY_AGAIN;
+}
+
+/** The field a refusal is about, so the Details screen can show it under that box. */
+export function kycErrorField(error: unknown): keyof DetailsInput | null {
+  const code = error && typeof error === "object" ? (error as { code?: unknown }).code : null;
+  switch (code) {
+    case "NAME": return "legalName";
+    case "DOB":
+    case "AGE": return "dob";
+    case "ADDRESS": return "address";
+    case "STATE": return "state";
+    default: return null;
+  }
+}
+
+const FAIL_TEXT: Record<string, string> = {
+  NO_MATCH: "Your selfie didn't match the photo on your BVN.",
+  IN_USE: KYC_ERROR_TEXT.IN_USE!,
+};
+
+/**
+ * Why a check did not pass. Failed: our words for the server's code. Rejected:
+ * the line Timi or Ike wrote for the rider when they turned it down.
+ */
+export function notPassedText(kyc: { status: string; reasonCode?: string | null; reason: string | null }): string {
+  if (kyc.status === "FAILED") return FAIL_TEXT[kyc.reasonCode ?? ""] ?? FAIL_TEXT.NO_MATCH!;
+  const written = (kyc.reason ?? "").trim();
+  return written.length >= 3 ? written : "Your details could not be confirmed.";
+}

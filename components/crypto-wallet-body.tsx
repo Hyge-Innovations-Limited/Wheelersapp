@@ -8,7 +8,7 @@ import { RButton, RCard, RPill, RText, rider } from "@/components/rider/kit";
 import { nairaText } from "@/components/stellar-wallet-bits";
 import { useAuth } from "@/lib/auth";
 import { useCryptoKyc } from "@/lib/crypto-kyc";
-import { cryptoGate } from "@/lib/crypto-kyc-rules";
+import { cryptoGate, notPassedText } from "@/lib/crypto-kyc-rules";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
 import { dollars } from "@/lib/own-wallet/amounts";
@@ -72,7 +72,7 @@ export function CryptoWalletBody() {
               ? "Takes about 2 minutes. Have your BVN ready."
               : gate === "checking"
                 ? "This usually takes under 5 minutes. We'll notify you when it's done."
-                : k?.reason ?? "Your details could not be confirmed."}
+                : k ? notPassedText(k) : "Your details could not be confirmed."}
           </RText>
           {gate === "verify" ? <RButton onPress={verify} title="Verify now" /> : null}
           {gate === "checking" ? <RButton onPress={verify} title="See progress" variant="onInk" /> : null}

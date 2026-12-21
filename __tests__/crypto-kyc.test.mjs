@@ -85,3 +85,40 @@ test('the BVN is never kept on the phone: the verify screen sends it once and cl
   assert.match(src, /setBvn\(""\)/, 'cleared once sent');
   assert.match(src, /openVerifyPage\(started\.sessionUrl\)/, 'Prembly opens in the in-app browser');
 });
+
+test('errors: our own words for every known refusal; a server sentence, a status line or a crash never reaches the rider', () => {
+  const api = (status, code, message) => Object.assign(new Error(message), { status, code });
+  assert.equal(rules.kycErrorText(api(409, 'IN_USE', 'anything the server says')), 'This BVN is already verified on another Wheelers account.');
+  assert.equal(rules.kycErrorText(api(429, 'TOO_MANY', 'x')), 'No attempts left today. Try again tomorrow.');
+  assert.equal(rules.kycErrorText(api(403, 'VERIFY_FIRST', 'x')), 'Verify your identity to create a crypto wallet.');
+  for (const leak of [
+    api(500, 'FAILED', "PrismaClientKnownRequestError: Unique constraint failed on the fields: (`bvnHash`)"),
+    api(502, undefined, 'Prembly: {"detail":"Invalid API key"}'),
+    api(404, undefined, 'Not found'),
+    api(400, 'SOMETHING_NEW', 'A friendly-looking sentence the server wrote'),
+    new TypeError("Cannot read properties of undefined (reading 'sessionUrl')"),
+    'just a string',
+    null,
+  ]) assert.equal(rules.kycErrorText(leak), rules.KYC_TRY_AGAIN, String(leak?.message ?? leak));
+  assert.equal(rules.kycErrorText(api(401, undefined, 'Authorization bearer token is required')), 'Please sign in again.');
+  assert.equal(rules.kycErrorText(api(429, undefined, 'Too many tries. Try again later.')), 'Too many tries. Try again later.');
+  assert.equal(rules.kycErrorText(new TypeError('Network request failed')), rules.KYC_OFFLINE);
+  assert.equal(rules.kycErrorText(new Error('Please sign in again.')), 'Please sign in again.');
+  assert.equal(rules.kycErrorField(api(400, 'AGE', 'x')), 'dob');
+  assert.equal(rules.kycErrorField(api(400, 'IN_USE', 'x')), null);
+});
+
+test('why a check did not pass: failed is in our words by code; rejected is the line Timi or Ike wrote', () => {
+  assert.equal(rules.notPassedText({ status: 'FAILED', reasonCode: 'IN_USE', reason: 'server text' }), 'This BVN is already verified on another Wheelers account.');
+  assert.equal(rules.notPassedText({ status: 'FAILED', reasonCode: 'NO_MATCH', reason: null }), "Your selfie didn't match the photo on your BVN.");
+  assert.equal(rules.notPassedText({ status: 'FAILED', reason: 'old server, no code' }), "Your selfie didn't match the photo on your BVN.");
+  assert.equal(rules.notPassedText({ status: 'REJECTED', reason: 'Your name does not match your BVN.' }), 'Your name does not match your BVN.');
+  assert.equal(rules.notPassedText({ status: 'REJECTED', reason: null }), 'Your details could not be confirmed.');
+});
+
+test('the verify screen and the Crypto tab only show our words', () => {
+  const screen = readFileSync(join(projectRoot, 'app/crypto-verify.tsx'), 'utf8');
+  const tab = readFileSync(join(projectRoot, 'components/crypto-wallet-body.tsx'), 'utf8');
+  assert.doesNotMatch(screen, /toUserMessage|e\.message|\.reason\b(?!Code)/, 'no server text on the verify screen');
+  assert.doesNotMatch(tab, /k\?\.reason|kyc\.data\?\.reason/, 'no server text on the tab');
+});

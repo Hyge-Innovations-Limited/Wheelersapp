@@ -10,9 +10,8 @@ import { useAuth } from "@/lib/auth";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { ApiError, refreshCryptoKyc, startCryptoKyc, type CryptoKycStatus } from "@/lib/api";
 import { keepKyc, openVerifyPage, useCryptoKyc } from "@/lib/crypto-kyc";
-import { bvnOk, checkDetails, detailsToSend, maskBvn, NG_STATES, type DetailsErrors } from "@/lib/crypto-kyc-rules";
+import { bvnOk, checkDetails, detailsToSend, KYC_SIGN_IN, kycErrorField, kycErrorText, maskBvn, NG_STATES, notPassedText, type DetailsErrors } from "@/lib/crypto-kyc-rules";
 import { maskDay } from "@/lib/day-input";
-import { toUserMessage } from "@/lib/error-messages";
 
 const { colors } = rider;
 
@@ -74,7 +73,7 @@ export default function CryptoVerifyScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace("/rider/wallet" as Href));
   const token = async () => {
     const accessToken = await getAccessTokenWithRetry(getAccessToken);
-    if (!accessToken) throw new Error("Please sign in again.");
+    if (!accessToken) throw new Error(KYC_SIGN_IN);
     return accessToken;
   };
 
@@ -131,16 +130,17 @@ export default function CryptoVerifyScreen() {
       sessionUrl.current = started.sessionUrl;
       setBvn("");
       setStep("checking");
-      await openVerifyPage(started.sessionUrl).catch(() => undefined);
+      await openVerifyPage(started.sessionUrl).catch(() => setError("The selfie page didn't open. Tap below to open it again."));
       void check();
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
+      const field = kycErrorField(e);
       if (code === "ALREADY") setStep("verified");
       else if (code === "IN_REVIEW") setStep("checking");
-      else if (code === "NAME" || code === "DOB" || code === "AGE" || code === "ADDRESS" || code === "STATE") {
-        setErrors({ [code === "NAME" ? "legalName" : code === "AGE" ? "dob" : code.toLowerCase()]: toUserMessage(e) });
+      else if (field) {
+        setErrors({ [field]: kycErrorText(e) });
         setStep("details");
-      } else setError(toUserMessage(e));
+      } else setError(kycErrorText(e));
       void query.refresh();
     } finally {
       setBusy(false);
@@ -149,15 +149,27 @@ export default function CryptoVerifyScreen() {
 
   const reopen = async () => {
     if (!sessionUrl.current) return;
-    await openVerifyPage(sessionUrl.current).catch(() => undefined);
+    setError(null);
+    await openVerifyPage(sessionUrl.current).catch(() => setError("The selfie page didn't open. Try again."));
     void check();
   };
 
   if (!on || !step) {
+    // Not read (no signal, the server busy): our own line and a way to try again, never a spinner for ever.
+    const unread = !kyc && Boolean(query.error) && !query.refreshing;
     return (
       <RScreen contentStyle={styles.container}>
         <View style={styles.header}><RBack /></View>
-        {kyc && !kyc.enabled ? <RText color={colors.muted}>Crypto is not available yet.</RText> : <ActivityIndicator color={colors.orange} style={styles.loading} />}
+        {kyc && !kyc.enabled ? (
+          <RText color={colors.muted}>Crypto is not available yet.</RText>
+        ) : unread ? (
+          <>
+            <RText color={colors.muted}>{kycErrorText(query.error)}</RText>
+            <RButton onPress={() => void query.refresh()} title="Try again" variant="ghost" />
+          </>
+        ) : (
+          <ActivityIndicator color={colors.orange} style={styles.loading} />
+        )}
       </RScreen>
     );
   }
@@ -288,6 +300,7 @@ export default function CryptoVerifyScreen() {
             ))}
           </RCard>
         </View>
+        {error ? <RText color={colors.danger} style={styles.center} variant="small">{error}</RText> : null}
         {on.status === "PENDING" ? (
           sessionUrl.current
             ? <RLink onPress={() => void reopen()} title="Open the selfie page again" />
@@ -319,7 +332,7 @@ export default function CryptoVerifyScreen() {
       <RScreen contentStyle={styles.container} scroll>
         <View style={styles.header}><RBack onPress={back} /></View>
         <RText accessibilityRole="header" variant="title">We couldn&apos;t verify you</RText>
-        <RText color={colors.muted}>{on.reason ?? "Your selfie didn't match the photo on your BVN."}</RText>
+        <RText color={colors.muted}>{notPassedText(on)}</RText>
         <RCard style={styles.tips}>
           <RText variant="bodyBold">Tips</RText>
           {["Face a window or bright light", "Remove glasses and hats", "Hold the phone at eye level"].map((t) => (
@@ -342,7 +355,7 @@ export default function CryptoVerifyScreen() {
     <RScreen contentStyle={styles.container}>
       <View style={styles.header}><RBack onPress={back} /></View>
       <RText accessibilityRole="header" variant="title">We couldn&apos;t verify you</RText>
-      <RText color={colors.muted}>{on.reason ?? "Your details could not be confirmed."}</RText>
+      <RText color={colors.muted}>{notPassedText(on)}</RText>
       <RText color={colors.muted} variant="small">Questions? Contact support from your profile.</RText>
       <RButton onPress={back} title="Back to wallet" variant="ghost" />
     </RScreen>
