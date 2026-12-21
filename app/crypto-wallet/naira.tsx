@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, StyleSheet, TextInput, View } from "react-native";
 
+import { DepositRing } from "@/components/naira-activity";
 import { OwnCoinDot } from "@/components/own-wallet-bits";
 import { RBack, RButton, RCard, RInput, RScreen, RText, rider } from "@/components/rider/kit";
 import { useCopy } from "@/components/stellar-bits";
@@ -10,7 +11,7 @@ import { naira } from "@/constants/rider-theme";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { confirmNairaNin, createNairaOrder, getNairaOrder, orderNairaQuote, quoteNaira, type NairaCoin, type NairaOrder, type NairaQuote } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { clock, coinsFor, getFor, holdLeft, keepNaira, NAIRA_CHIPS, nairaErrorText, nairaGets, nairaPhase, ngnExact, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { clock, coinsFor, getFor, holdLeft, keepNaira, NAIRA_CHIPS, nairaErrorText, nairaGets, nairaPhase, ngnExact, openActivityNext, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
 import { finishNaira } from "@/lib/naira-finish";
 import type { ChainKeys } from "@/lib/own-wallet/keys";
 import { unlock, WalletLocked } from "@/lib/own-wallet/vault";
@@ -44,7 +45,7 @@ export default function NairaDepositScreen() {
   const [busyText, setBusyText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<NairaOrder | null>(null);
-  const [sent, setSent] = useState(false);
+  const params = useLocalSearchParams<{ id?: string }>();
   const [finishing, setFinishing] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(Date.now());
@@ -60,6 +61,28 @@ export default function NairaDepositScreen() {
     if (!t) throw new Error("Please sign in again.");
     return t;
   };
+  // Opened from Activity: that deposit, as it stands now.
+  useEffect(() => {
+    const id = typeof params.id === "string" && /^[0-9a-f-]{36}$/i.test(params.id) ? params.id : null;
+    if (!id) return;
+    void (async () => {
+      try {
+        setOrder(await getNairaOrder({ accessToken: await token(), id }));
+      } catch {
+        // the screen shows the form; Activity still has it
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.id]);
+
+  // Continue: no waiting here; the wallet opens on Activity, where the deposit's ring turns green when it lands.
+  const leave = () => {
+    openActivityNext.current = true;
+    keysRef.current = null;
+    if (router.canDismiss()) router.dismissTo("/rider/wallet" as Href);
+    else router.replace("/rider/wallet" as Href);
+  };
+
   // Keys leave memory with the screen.
   useEffect(() => () => { keysRef.current = null; }, []);
 
@@ -212,7 +235,6 @@ export default function NairaDepositScreen() {
         made = await make();
       }
       setOrder(made);
-      setSent(false);
       void query.refresh?.();
     } catch (e) {
       setError(nairaErrorText(e));
@@ -256,7 +278,7 @@ export default function NairaDepositScreen() {
     const gets = nairaGets(shown);
     const timeLeft = holdLeft(shown.expiresAt, nowMs);
 
-    if (phase === "pay" && !sent) {
+    if (phase === "pay") {
       const copyRow = (label: string, value: string, copyText: string, key: string, big: boolean) => (
         <Pressable
           accessibilityHint="Copies it"
@@ -303,22 +325,19 @@ export default function NairaDepositScreen() {
             <RText variant="bodyBold">{coins(gets.amount, gets.coin)} to your wallet</RText>
           </View>
           <View style={styles.footer}>
-            <RButton onPress={() => setSent(true)} title="I've sent it" />
-            <RText color={colors.muted} style={styles.center} variant="small">You&apos;ll see it here as soon as it lands.</RText>
+            <RButton onPress={leave} title="Continue" />
+            <RText color={colors.muted} style={styles.center} variant="small">Track it in Activity. Your wallet is credited when it lands.</RText>
           </View>
         </RScreen>
       );
     }
 
-    if (phase === "pay" || phase === "adding") {
-      const received = shown.step !== "pay";
+    if (phase === "adding") {
       const delivered = shown.step === "done";
       const needsFaceId = delivered && Boolean(shown.finish) && !keysRef.current && !finishing;
       const stepRow = (state: "done" | "now" | "later", title: string, sub?: string) => (
         <View style={styles.stepRow}>
-          <View style={[styles.stepDot, state === "done" ? styles.stepDone : state === "now" ? styles.stepNow : null]}>
-            {state === "done" ? <Ionicons color={colors.card} name="checkmark" size={16} /> : state === "now" ? <ActivityIndicator color={colors.orange} size="small" /> : null}
-          </View>
+          {state === "later" ? <View style={styles.stepDot} /> : <DepositRing size={28} tone={state === "done" ? "done" : "processing"} />}
           <View style={styles.flex}>
             <RText color={state === "later" ? colors.muted : colors.ink} variant="bodyBold">{title}</RText>
             {sub ? <RText color={colors.muted} variant="small">{sub}</RText> : null}
@@ -334,15 +353,15 @@ export default function NairaDepositScreen() {
             <RText color={colors.muted} style={styles.center}>Keep Wheelers open for a moment.</RText>
           </View>
           <RCard style={styles.steps}>
-            {stepRow(received ? "done" : "now", received ? "Transfer received" : "Waiting for your transfer", received ? ngnExact(shown.amountNgn) : `${clock(timeLeft)} left`)}
-            {stepRow(received ? "now" : "later", "Adding to your wallet", "Usually under a minute")}
+            {stepRow("done", "Transfer received", ngnExact(shown.amountNgn))}
+            {stepRow("now", "Adding to your wallet", "Usually under a minute")}
             {stepRow("later", "Done")}
           </RCard>
           {error ? <RText color={colors.danger} style={styles.center} variant="small">{error}</RText> : null}
           {needsFaceId || (error && delivered && shown.finish) ? (
             <RButton loading={finishing} onPress={() => void finishWithFaceId()} title="Continue with Face ID" />
           ) : null}
-          {!received ? <RButton onPress={() => setSent(false)} title="See the account again" variant="ghost" /> : null}
+          {needsFaceId ? null : <RButton onPress={leave} title="Continue" variant="ghost" />}
         </RScreen>
       );
     }
@@ -592,8 +611,6 @@ const styles = StyleSheet.create({
   steps: { gap: 14, paddingVertical: 16 },
   stepRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   stepDot: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: colors.line, alignItems: "center", justifyContent: "center" },
-  stepDone: { backgroundColor: colors.green, borderColor: colors.green },
-  stepNow: { borderColor: colors.orange },
   doneTick: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.green, alignItems: "center", justifyContent: "center" },
   bigFigure: { fontFamily: fonts.display, fontSize: 40, lineHeight: 46, letterSpacing: -1, fontVariant: ["tabular-nums"], color: colors.ink },
 });

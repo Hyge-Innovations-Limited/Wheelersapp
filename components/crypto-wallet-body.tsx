@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
+import { NairaDepositRow } from "@/components/naira-activity";
 import { ActionCircle, MoveRow, NetworkPill, OwnCoinDot, TokenRow, usePhoneWords } from "@/components/own-wallet-bits";
 import { RButton, RCard, RPill, RText, rider } from "@/components/rider/kit";
 import { nairaText } from "@/components/stellar-wallet-bits";
@@ -11,7 +12,7 @@ import { useCryptoKyc } from "@/lib/crypto-kyc";
 import { cryptoGate, notPassedText } from "@/lib/crypto-kyc-rules";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
-import { nairaGets, useNairaDeposit } from "@/lib/naira-deposit";
+import { anyMoving, nairaGets, openActivityNext, useNairaDeposit } from "@/lib/naira-deposit";
 import { dollars } from "@/lib/own-wallet/amounts";
 import { assetsOf, movesFor, totalNgn, type NetworkFilter } from "@/lib/own-wallet/assets";
 import { WalletLocked } from "@/lib/own-wallet/vault";
@@ -37,10 +38,24 @@ export function CryptoWalletBody() {
   // A naira deposit delivered with steps left for this phone (a new wallet's swap): shown until it is finished.
   const nairaQuery = useNairaDeposit();
   const finishing = nairaQuery.data?.enabled ? nairaQuery.data.finishing ?? null : null;
+  const deposits = nairaQuery.data?.enabled ? nairaQuery.data.recent ?? [] : [];
+  const [nowMs, setNowMs] = useState(Date.now());
+  const moving = anyMoving(deposits, nowMs);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<NetworkFilter>("all");
   const [view, setView] = useState<"tokens" | "activity">("tokens");
+
+  // A deposit still moving: look again every 8 s, so its ring turns green the moment it lands.
+  const refreshDeposits = nairaQuery.refresh;
+  useEffect(() => {
+    if (!moving) return;
+    const t = setInterval(() => {
+      setNowMs(Date.now());
+      void refreshDeposits?.();
+    }, 8_000);
+    return () => clearInterval(t);
+  }, [moving, refreshDeposits]);
 
   // Back from creating, importing or sending: read both again.
   const refresh = query.refresh;
@@ -52,6 +67,11 @@ export function CryptoWalletBody() {
       void refresh();
       void refreshKyc();
       void refreshNaira?.();
+      // Back from Add with naira: show where the deposit stands.
+      if (openActivityNext.current) {
+        openActivityNext.current = false;
+        setView("activity");
+      }
     }, [refresh, refreshKyc, refreshNaira, reloadPhone]),
   );
 
@@ -134,6 +154,12 @@ export function CryptoWalletBody() {
   const assets = assetsOf(wallet.chains, filter);
   const moves = movesFor(wallet.history, undefined, filter === "all" ? undefined : filter);
   const open = (path: string) => router.push(path as Href);
+  // Naira deposits (Stellar) sit with the moves, newest first.
+  const showDeposits = filter === "all" || filter === "stellar";
+  const activity = [
+    ...(showDeposits ? deposits.map((order) => ({ kind: "naira" as const, at: Date.parse(order.createdAt), order })) : []),
+    ...moves.map((move) => ({ kind: "move" as const, at: Date.parse(move.at), move })),
+  ].sort((a, b) => b.at - a.at);
 
   return (
     <View style={styles.body}>
@@ -217,8 +243,14 @@ export function CryptoWalletBody() {
         </RCard>
       ) : (
         <RCard style={styles.list}>
-          {moves.length === 0 ? <RText color={colors.muted} style={styles.unread} variant="small">Nothing yet.</RText> : null}
-          {moves.map((m, i) => <MoveRow key={m.id} last={i === moves.length - 1} move={m} />)}
+          {activity.length === 0 ? <RText color={colors.muted} style={styles.unread} variant="small">Nothing yet.</RText> : null}
+          {activity.map((a, i) =>
+            a.kind === "naira" ? (
+              <NairaDepositRow key={`n-${a.order.id}`} last={i === activity.length - 1} nowMs={nowMs} onPress={() => open(`/crypto-wallet/naira?id=${a.order.id}`)} order={a.order} />
+            ) : (
+              <MoveRow key={a.move.id} last={i === activity.length - 1} move={a.move} />
+            ),
+          )}
         </RCard>
       )}
 

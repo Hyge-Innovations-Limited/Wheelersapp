@@ -3003,6 +3003,8 @@ export type NairaStatus =
       order: NairaOrder | null;
       /** A delivered order whose last steps are still for this phone. */
       finishing?: NairaOrder | null;
+      /** The last 30 days' deposits, newest first, for Activity. */
+      recent?: NairaOrder[];
     };
 
 export async function getNairaDeposit(input: { accessToken: string }): Promise<NairaStatus> {

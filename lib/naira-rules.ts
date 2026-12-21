@@ -147,3 +147,29 @@ export function getFor(ngn: number, rate: number | null): number {
   if (!rate || !Number.isFinite(ngn) || ngn <= 0) return 0;
   return Math.floor((ngn / rate) * 100 + 1e-9) / 100;
 }
+
+export type DepositTone = "processing" | "done" | "failed";
+
+/**
+ * One deposit in Activity (Timi, 21 Dec 2026): yellow and turning while the money moves, green once it is in the
+ * wallet, red when it did not go through. Delivered to a started wallet counts as in (the coins are there); a new
+ * wallet's XLM still to swap waits for one tap.
+ */
+export function depositState(o: Pick<NairaOrder, "step" | "expiresAt" | "finishState" | "route">, nowMs: number): { tone: DepositTone; label: string } {
+  if (o.step === "pay") return holdLeft(o.expiresAt, nowMs) > 0 ? { tone: "processing", label: "Waiting for your transfer" } : { tone: "failed", label: "Expired" };
+  if (o.step === "received" || o.step === "sending") return { tone: "processing", label: "Processing" };
+  if (o.step === "done") {
+    if (o.route === "OPEN" && o.finishState && FINISHING.has(o.finishState)) return { tone: "processing", label: "Tap to finish" };
+    return { tone: "done", label: "Added" };
+  }
+  if (o.step === "refunding") return { tone: "processing", label: "Refunding your naira" };
+  if (o.step === "refunded") return { tone: "failed", label: "Naira refunded" };
+  return { tone: "failed", label: o.step === "expired" ? "Expired" : "Didn't go through" };
+}
+
+/** Activity checks a deposit again every few seconds while any is still moving. */
+export const anyMoving = (orders: Pick<NairaOrder, "step" | "expiresAt" | "finishState" | "route">[], nowMs: number): boolean =>
+  orders.some((o) => depositState(o, nowMs).tone === "processing");
+
+/** Set when Continue leaves the Add with naira screen: the wallet opens on Activity once. */
+export const openActivityNext = { current: false };

@@ -151,7 +151,7 @@ test('v2 screen: one price with every fee in and a held-price clock; keys only i
   assert.match(src, /All fees included/);
   assert.match(src, /Price held \$\{clock\(left\)\}/);
   assert.match(src, /Keep Wheelers open for a moment\./);
-  assert.match(src, /I've sent it/);
+  assert.match(src, /<RButton onPress=\{leave\} title="Continue" \/>/, 'Continue leaves; no waiting on the transfer');
   assert.doesNotMatch(src, /Rate<|"Fee"|margin|buffer/i, 'one price, no fee list');
   assert.match(src, /useEffect\(\(\) => \(\) => \{ keysRef\.current = null; \}, \[\]\)/, 'keys leave memory with the screen');
   const fin = readFileSync(join(projectRoot, 'lib/naira-finish.ts'), 'utf8');
@@ -178,4 +178,30 @@ test('exact naira and a smooth price: kobo kept, what you get at once, a pulse w
   assert.match(src, /Getting your price…/);
   assert.match(src, /isReduceMotionEnabled/);
   assert.match(src, /held\.key === key/, 'a held price counts only for what is on screen');
+});
+
+// Timi, 21 Dec 2026: Continue without waiting; Activity tracks it, a yellow turning ring that goes green when it lands.
+test('deposit states in Activity: yellow while it moves, green once in, red when it did not go through', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const at = (step, extra = {}) => r.depositState({ step, expiresAt: '2026-12-21T12:30:00Z', finishState: 'NONE', route: 'DIRECT', ...extra }, now);
+  assert.deepEqual(at('pay'), { tone: 'processing', label: 'Waiting for your transfer' });
+  assert.equal(at('pay', { expiresAt: '2026-12-21T11:00:00Z' }).tone, 'failed');
+  assert.deepEqual(at('received'), { tone: 'processing', label: 'Processing' });
+  assert.equal(at('sending').tone, 'processing');
+  assert.deepEqual(at('done'), { tone: 'done', label: 'Added' });
+  assert.equal(at('done', { finishState: 'NEEDED' }).tone, 'done', 'a started wallet holds the coins already');
+  assert.deepEqual(at('done', { route: 'OPEN', finishState: 'NEEDED' }), { tone: 'processing', label: 'Tap to finish' });
+  assert.equal(at('done', { route: 'OPEN', finishState: 'SHORT' }).tone, 'done');
+  assert.equal(at('refunding').tone, 'processing');
+  assert.equal(at('refunded').tone, 'failed');
+  assert.equal(at('failed').label, "Didn't go through");
+  assert.equal(r.anyMoving([{ step: 'done', expiresAt: '', finishState: 'DONE', route: 'DIRECT' }], now), false);
+  assert.equal(r.anyMoving([{ step: 'sending', expiresAt: '', finishState: 'NONE', route: 'DIRECT' }], now), true);
+  const home = readFileSync(join(projectRoot, 'components/crypto-wallet-body.tsx'), 'utf8');
+  assert.match(home, /<NairaDepositRow /);
+  assert.match(home, /anyMoving\(deposits, nowMs\)/);
+  assert.match(home, /openActivityNext\.current/);
+  const ring = readFileSync(join(projectRoot, 'components/naira-activity.tsx'), 'utf8');
+  assert.match(ring, /isReduceMotionEnabled/);
+  assert.match(ring, /borderTopColor: "transparent"/, 'an open ring that turns');
 });
