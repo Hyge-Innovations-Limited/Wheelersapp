@@ -150,7 +150,13 @@ test('v2 screen: one price with every fee in and a held-price clock; keys only i
   assert.match(src, /All fees included/);
   assert.match(src, /All fees included · price held/);
   assert.match(src, /Keep Wheelers open for a moment\./);
-  assert.match(src, /onPress=\{\(\) => setSentFor\(shown\.id\)\} title="I've sent it"/);
+  assert.match(src, /setSentFor\(o\.id\);\s*void token\(\)\.then\(\(t\) => setNairaAside\(t, o\.id, o\.expiresAt\)/, '"I\'ve sent it" sets the deposit aside');
+  assert.match(src, /!\(isNairaAside\(s\.order\.id\) && nairaPhase\(s\.order, nowMs\) === "pay"\)/, 'set aside and unpaid: Add money starts fresh');
+  assert.match(src, /await tellNairaAside\(accessToken\);\s*const make = /, 'a failed tell goes again before the next deposit');
+  const aside = readFileSync(join(projectRoot, 'lib/naira-aside.ts'), 'utf8');
+  assert.match(aside, /st\.order\?\.id === id \? \{ \.\.\.st, order: null \}/, 'the kept status forgets it at once');
+  assert.match(aside, /type Entry = \{ until: number; told: boolean \};/, 'only order ids, an end time and whether the server knows are kept on the phone');
+  assert.match(aside, /aside\[id\] = \{ until: [^}]+, told: false \};/);
   assert.match(src, /<RButton onPress=\{leave\} title="Got it" variant="dark" \/>/, 'Got it leaves; no waiting on the transfer');
   assert.doesNotMatch(src, />Fee<|"Fee"|margin|buffer/i, 'one price, no fee list');
   assert.match(src, /useEffect\(\(\) => \(\) => \{ keysRef\.current = null; \}, \[\]\)/, 'keys leave memory with the screen');

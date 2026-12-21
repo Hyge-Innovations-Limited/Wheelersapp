@@ -14,6 +14,7 @@ import { confirmNairaNin, createNairaOrder, getNairaOrder, getReferralSummary, o
 import { useAuth } from "@/lib/auth";
 import { useCachedQuery } from "@/lib/cached-query";
 import { clock, coinsFor, getFor, holdLeft, keepNaira, nairaErrorText, nairaGets, nairaPhase, ngnExact, openActivityNext, ninOk, orderStepText, shortAddress, useNairaDeposit, walletUnlockText } from "@/lib/naira-deposit";
+import { isNairaAside, setNairaAside, tellNairaAside, useNairaAside } from "@/lib/naira-aside";
 import { finishNaira } from "@/lib/naira-finish";
 import type { ChainKeys } from "@/lib/own-wallet/keys";
 import { unlock, WalletLocked } from "@/lib/own-wallet/vault";
@@ -57,7 +58,10 @@ export default function NairaDepositScreen() {
   const quoteSeq = useRef(0);
   const { copied, copy } = useCopy();
 
-  const shown = order ?? (s?.order && s.order.id !== dismissed ? s.order : null) ?? (s?.finishing && s.finishing.id !== dismissed ? s.finishing : null);
+  useNairaAside();
+  // An unpaid deposit the rider tapped "I've sent it" on never comes back here: Add money starts fresh.
+  const resume = s?.order && s.order.id !== dismissed && !(isNairaAside(s.order.id) && nairaPhase(s.order, nowMs) === "pay") ? s.order : null;
+  const shown = order ?? resume ?? (s?.finishing && s.finishing.id !== dismissed ? s.finishing : null);
   const phase = shown ? nairaPhase(shown, nowMs) : null;
   const token = async () => {
     const t = await getAccessTokenWithRetry(getAccessToken);
@@ -219,6 +223,7 @@ export default function NairaDepositScreen() {
         }
       }
       setBusyText("Getting your account…");
+      await tellNairaAside(accessToken);
       const make = () => (v2 && quote
         ? orderNairaQuote({ accessToken, quoteId: quote.quoteId, walletAddress: keys.stellar.address })
         : createNairaOrder({ accessToken, coin, amountNgn: ngn, walletAddress: keys.stellar.address }));
@@ -372,7 +377,15 @@ export default function NairaDepositScreen() {
             <RText color={colors.muted} variant="small">{coins(gets.amount, gets.coin)} to your wallet</RText>
           </View>
           <View style={styles.spacer} />
-          <RButton onPress={() => setSentFor(shown.id)} title="I've sent it" />
+          <RButton
+            onPress={() => {
+              const o = shown;
+              setOrder(o);
+              setSentFor(o.id);
+              void token().then((t) => setNairaAside(t, o.id, o.expiresAt), () => setNairaAside(null, o.id, o.expiresAt));
+            }}
+            title="I've sent it"
+          />
         </RScreen>
       );
     }

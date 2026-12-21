@@ -3035,6 +3035,11 @@ export async function finishNairaOrder(input: { accessToken: string; id: string;
   return postJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}/finish`, { step: input.step, moveId: input.moveId }, { accessToken: input.accessToken, fallbackError: "Could not finish the deposit." });
 }
 
+/** "I've sent it" on an unpaid deposit: the server sets it aside, so a new one may start (still followed if it was paid). */
+export async function markNairaSent(input: { accessToken: string; id: string }): Promise<{ ok: true }> {
+  return postJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}/sent`, {}, { accessToken: input.accessToken, fallbackError: "Could not save that." });
+}
+
 export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {
   return getJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not load the deposit." });
 }
