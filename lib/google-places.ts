@@ -125,6 +125,12 @@ function inLagosOrSay(place: ResolvedPlace, input: string): ResolvedPlace {
   return place;
 }
 
+/** The exact spot kept under these words, if any (where the map picker opens for a field already filled). */
+export function exactPlaceFor(label: string): { lat: number; lng: number } | null {
+  const spot = exactPlaces.get(label.trim().toLowerCase());
+  return spot ? { lat: spot.lat, lng: spot.lng } : null;
+}
+
 export function rememberExactPlace(label: string, point: { lat: number; lng: number }): void {
   const address = label.trim();
   if (!address || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return;

@@ -15,6 +15,7 @@ import {
 } from "react-native";
 
 import { naira, RBack, RButton, rider, RScreen, RText } from "@/components/rider/kit";
+import { MapPinPicker, type PinnedPlace } from "@/components/rider/map-pin-picker";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { getRideEstimate, isBackendConfigured } from "@/lib/api";
 import type { RideEstimateResponse } from "@/lib/api";
@@ -22,8 +23,10 @@ import { useAuth } from "@/lib/auth";
 import { toUserMessage } from "@/lib/error-messages";
 import {
   confirmGooglePick,
+  exactPlaceFor,
   fetchGooglePlaceSuggestions,
   isGoogleMapsConfigured,
+  rememberExactPlace,
   rememberPickedPlace,
   resolvePlaceQuery,
   type PlaceSuggestion,
@@ -756,8 +759,8 @@ export default function DestinationSearchScreen() {
 
   /* ── choosing a place ───────────────────────────────────────────────── */
 
-  const handleSuggestionPress = (value: string) => {
-    const target = activeInline ?? destinationIndex;
+  const handleSuggestionPress = (value: string, targetOverride?: InlineTarget) => {
+    const target = targetOverride ?? activeInline ?? destinationIndex;
     const nextRoute = writeRouteValue(currentRoute(), target, value);
 
     applyRoute(nextRoute);
@@ -813,6 +816,25 @@ export default function DestinationSearchScreen() {
     const value = formatSuggestionValue(place);
     rememberPickedPlace(value, place.id);
     handleSuggestionPress(value);
+  };
+
+  /* ── pick on the map ────────────────────────────────────────────────── */
+
+  const [pinFor, setPinFor] = useState<InlineTarget | null>(null);
+  const openPinFor = (target: InlineTarget) => {
+    Keyboard.dismiss();
+    setPinFor(target);
+  };
+  const handlePinConfirm = ({ label, lat, lng }: PinnedPlace) => {
+    const target = pinFor;
+    setPinFor(null);
+    if (target === null) return;
+    // Two fields never share one name: each name keeps its own exact spot.
+    const others = [pickupValue, ...routeStops].filter((_, i) => (target === "pickup" ? i !== 0 : i !== target + 1));
+    const taken = others.some((text) => text.trim().toLowerCase() === label.trim().toLowerCase());
+    const value = taken ? `${label} (${lat.toFixed(4)}, ${lng.toFixed(4)})` : label;
+    rememberExactPlace(value, { lat, lng });
+    handleSuggestionPress(value, target);
   };
 
   const handleSearchSubmit = () => {
@@ -921,15 +943,24 @@ export default function DestinationSearchScreen() {
       <View style={styles.card}>
         <RouteField
           accessory={
-            pickupText.length > 0 ? (
+            <View style={styles.fieldButtons}>
+              {pickupText.length > 0 ? (
+                <Pressable
+                  accessibilityLabel="Clear pickup"
+                  accessibilityRole="button"
+                  onPress={handleClearPickup}
+                  style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                  <Ionicons color={colors.muted} name="close-circle" size={21} />
+                </Pressable>
+              ) : null}
               <Pressable
-                accessibilityLabel="Clear pickup"
+                accessibilityLabel="Pick pickup on the map"
                 accessibilityRole="button"
-                onPress={handleClearPickup}
-                style={({ pressed }) => [styles.fieldButton, pressed ? styles.pressed : null]}>
-                <Ionicons color={colors.muted} name="close-circle" size={21} />
+                onPress={() => openPinFor("pickup")}
+                style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                <Ionicons color={colors.ink} name="map-outline" size={20} />
               </Pressable>
-            ) : null
+            </View>
           }
           active={fromIsActive}
           inputRef={(node) => {
@@ -972,15 +1003,24 @@ export default function DestinationSearchScreen() {
 
         <RouteField
           accessory={
-            destinationText.length > 0 ? (
+            <View style={styles.fieldButtons}>
+              {destinationText.length > 0 ? (
+                <Pressable
+                  accessibilityLabel="Clear destination"
+                  accessibilityRole="button"
+                  onPress={handleClearDestination}
+                  style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                  <Ionicons color={colors.muted} name="close-circle" size={21} />
+                </Pressable>
+              ) : null}
               <Pressable
-                accessibilityLabel="Clear destination"
+                accessibilityLabel="Pick destination on the map"
                 accessibilityRole="button"
-                onPress={handleClearDestination}
-                style={({ pressed }) => [styles.fieldButton, pressed ? styles.pressed : null]}>
-                <Ionicons color={colors.muted} name="close-circle" size={21} />
+                onPress={() => openPinFor(destinationIndex)}
+                style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                <Ionicons color={colors.ink} name="map-outline" size={20} />
               </Pressable>
-            ) : null
+            </View>
           }
           active={activeInline === destinationIndex}
           inputRef={(node) => {
@@ -1147,6 +1187,14 @@ export default function DestinationSearchScreen() {
         }
         waitingNote={ROUTE_WAITING_LINE}
       />
+
+      <MapPinPicker
+        onClose={() => setPinFor(null)}
+        onConfirm={handlePinConfirm}
+        start={pinFor === null ? null : exactPlaceFor(pinFor === "pickup" ? pickupValue : routeStops[pinFor] ?? "")}
+        target={pinFor === "pickup" ? "pickup" : "destination"}
+        visible={pinFor !== null}
+      />
     </RScreen>
   );
 }
@@ -1304,6 +1352,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  fieldButtons: { flexDirection: "row", alignItems: "center", marginRight: -10 },
+  fieldIconButton: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   activeBar: { height: 3, borderRadius: 2, backgroundColor: colors.orange },
   divider: { height: 1, marginVertical: 1, backgroundColor: colors.line },
   dividerHidden: { backgroundColor: "transparent" },

@@ -137,6 +137,17 @@ async function ourNameForSpot(lat: number, lng: number): Promise<string | null> 
 }
 
 /**
+ * A name for any point, as the rider's own spot is named (a pin dropped on the map: Timi, 23 Dec 2026): our server's
+ * name first while our search is on, else the phone's lookup, else Google's. The point itself is what the trip uses.
+ */
+export async function nameForPoint(lat: number, lng: number): Promise<string> {
+  const ours = await ourNameForSpot(lat, lng);
+  const name = ours ?? (await resolveAddress(lat, lng));
+  // Nothing knew the spot: never "Current location" for a pin somewhere else.
+  return name.startsWith("Current location (") ? `Pinned spot (${lat.toFixed(4)}, ${lng.toFixed(4)})` : name;
+}
+
+/**
  * The phone's fix for "I've arrived" / "Start trip": the last known one is read at once (taken if under 5 s old and
  * within 30 m), else a fresh one at the highest accuracy (up to 8 s), else the last if under 15 s old. When there is
  * none, the reason: denied (no permission), off (location services off), timeout or error.
