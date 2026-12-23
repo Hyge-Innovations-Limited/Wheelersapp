@@ -18,7 +18,7 @@ const START_DELTA = { latitudeDelta: 0.008, longitudeDelta: 0.008 };
 /** The name is asked once the map has been still this long. */
 const NAME_AFTER_MS = 350;
 
-export type PinTarget = "pickup" | "destination";
+export type PinTarget = "pickup" | "stop" | "destination";
 export type PinnedPlace = { label: string; lat: number; lng: number };
 
 /**
@@ -119,7 +119,7 @@ export function MapPinPicker({
           </Pressable>
           <View accessibilityLiveRegion="polite" style={styles.placeCard}>
             <RText color={colors.muted} variant="label">
-              {pickup ? "PICKUP" : "DESTINATION"}
+              {pickup ? "PICKUP" : target === "stop" ? "STOP" : "DESTINATION"}
             </RText>
             {moving || naming ? (
               <View style={styles.finding}>
@@ -152,7 +152,7 @@ export function MapPinPicker({
           <RButton
             disabled={!ready}
             onPress={() => { if (ready && label) onConfirm({ label, lat: centre.lat, lng: centre.lng }); }}
-            title={pickup ? "Confirm pickup" : "Confirm destination"}
+            title={pickup ? "Confirm pickup" : target === "stop" ? "Confirm stop" : "Confirm destination"}
           />
         </View>
       </View>

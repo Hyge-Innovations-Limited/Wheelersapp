@@ -978,13 +978,22 @@ export default function DestinationSearchScreen() {
         {intermediateStops.map((stop, index) => (
           <RouteField
             accessory={
-              <Pressable
-                accessibilityLabel={`Remove stop ${index + 1}`}
-                accessibilityRole="button"
-                onPress={() => handleRemoveStop(index)}
-                style={({ pressed }) => [styles.fieldButton, pressed ? styles.pressed : null]}>
-                <Ionicons color={colors.muted} name="trash-outline" size={19} />
-              </Pressable>
+              <View style={styles.fieldButtons}>
+                <Pressable
+                  accessibilityLabel={`Remove stop ${index + 1}`}
+                  accessibilityRole="button"
+                  onPress={() => handleRemoveStop(index)}
+                  style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                  <Ionicons color={colors.muted} name="trash-outline" size={19} />
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={`Pick stop ${index + 1} on the map`}
+                  accessibilityRole="button"
+                  onPress={() => openPinFor(index)}
+                  style={({ pressed }) => [styles.fieldIconButton, pressed ? styles.pressed : null]}>
+                  <Ionicons color={colors.ink} name="map-outline" size={20} />
+                </Pressable>
+              </View>
             }
             active={activeInline === index}
             inputRef={(node) => {
@@ -1192,7 +1201,7 @@ export default function DestinationSearchScreen() {
         onClose={() => setPinFor(null)}
         onConfirm={handlePinConfirm}
         start={pinFor === null ? null : exactPlaceFor(pinFor === "pickup" ? pickupValue : routeStops[pinFor] ?? "")}
-        target={pinFor === "pickup" ? "pickup" : "destination"}
+        target={pinFor === "pickup" ? "pickup" : pinFor === null || pinFor === destinationIndex ? "destination" : "stop"}
         visible={pinFor !== null}
       />
     </RScreen>
@@ -1344,13 +1353,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0,
     color: colors.ink,
-  },
-  fieldButton: {
-    width: 44,
-    height: 44,
-    marginRight: -10,
-    alignItems: "center",
-    justifyContent: "center",
   },
   fieldButtons: { flexDirection: "row", alignItems: "center", marginRight: -10 },
   fieldIconButton: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },

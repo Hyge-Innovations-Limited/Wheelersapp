@@ -40,10 +40,12 @@ test('the map opens on the field’s own spot, or nowhere known', () => {
   assert.equal(exactPlaceFor(''), null);
 });
 
-test('FROM and TO each have a map button that opens the picker, and the clear buttons stay', () => {
+test('FROM, every stop and TO each have a map button that opens the picker, and the clear and remove buttons stay', () => {
   const screen = readFileSync(join(projectRoot, 'app/destination-search.tsx'), 'utf8');
   assert.match(screen, /accessibilityLabel="Pick pickup on the map"[\s\S]*?openPinFor\("pickup"\)/);
   assert.match(screen, /accessibilityLabel="Pick destination on the map"[\s\S]*?openPinFor\(destinationIndex\)/);
+  assert.match(screen, /accessibilityLabel=\{`Pick stop \$\{index \+ 1\} on the map`\}[\s\S]*?openPinFor\(index\)/);
+  assert.match(screen, /accessibilityLabel=\{`Remove stop \$\{index \+ 1\}`\}/);
   assert.match(screen, /accessibilityLabel="Clear pickup"/);
   assert.match(screen, /accessibilityLabel="Clear destination"/);
   assert.match(screen, /<MapPinPicker[\s\S]*?onConfirm=\{handlePinConfirm\}/);
