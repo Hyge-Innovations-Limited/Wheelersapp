@@ -41,6 +41,8 @@ import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 import { isTopUpNeeded } from '@/lib/top-up-gate';
 import { TopUpSheet } from '@/components/TopUpSheet';
+import { ScheduledBadge } from '@/components/scheduled-badge';
+import { scheduledLabel } from '@/lib/scheduled-label';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const DISMISS_THRESHOLD = 120;
@@ -511,6 +513,8 @@ export default function IncomingRequestScreen() {
                   </AppText>
                   </OnLight>
                 </View>
+              ) : scheduledLabel(offer) ? (
+                <ScheduledBadge label={scheduledLabel(offer) as string} />
               ) : (
                 <AppText variant="monoSmall" color={theme.colors.muted}>
                   {offer.late ? 'SEARCH ENDED' : 'NEW REQUEST'}

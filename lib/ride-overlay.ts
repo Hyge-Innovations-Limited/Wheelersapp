@@ -8,6 +8,7 @@
  * everything here does nothing.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { scheduledLabel } from "@/lib/scheduled-label";
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useState } from "react";
 import { Alert, AppState, Platform } from "react-native";
@@ -95,7 +96,7 @@ export function showRideOverlay(offer: RideOffer, showForMs: number): void {
   try {
     card.show({
       rideId: offer.rideId,
-      heading: offer.isGroupRide ? "New group ride request" : offer.afterCurrentTrip ? "Next ride, near your drop-off" : "New ride request",
+      heading: offer.isGroupRide ? "New group ride request" : scheduledLabel(offer) ? (scheduledLabel(offer) as string) : offer.afterCurrentTrip ? "Next ride, near your drop-off" : "New ride request",
       fare: price,
       detail,
       pickup: offer.pickup.address,

@@ -50,6 +50,7 @@ import { invalidateCached } from '@/lib/cache-store';
 import { emitCallEvent, isCallMessage } from '@/lib/live-call/events';
 import { lateOfferArrived } from '@/lib/late-bids';
 import { isDriverApp } from '@/lib/app-variant';
+import { noteRideBooked } from '@/lib/ride-booked';
 import { carryDriver, reconcileSearch, restoredRideFrom, serverAnswerFrom, waitingFields } from '@/lib/rider-active-ride';
 import { DEFAULT_WAITING, parseWaiting, type WaitingInfo } from '@/lib/waiting';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
@@ -145,6 +146,8 @@ export type RiderRideState = {
   status: RideStatus;
   /** The rider pays the driver in cash at the end (chosen at accept, 18 Nov 2026). */
   paysCash?: boolean;
+  /** A ride for later (23 Dec 2026): wallet only, so the pay sheet has no Cash. */
+  scheduledFor?: string;
   /** The 4 digits to give the driver at pickup; they cannot start the trip without them. */
   tripCode?: string;
   /** The driver is at the pickup: the waiting meter (lib/waiting.ts), on the server's clock once it is read. */
@@ -822,6 +825,21 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
           confirmChecksRef.current = 0;
         }
         setRideState((previous) => rideAfterBidTimeout(previous, payload));
+        return;
+      }
+
+      // A ride for later booked ahead (23 Dec 2026): the driver is held for the pickup time, nothing is live yet.
+      // The search on screen ends here; the ride waits in Trips, Upcoming.
+      if (type === 'ride:booked') {
+        if (typeof payload.rideId !== 'string' || payload.rideId !== currentRideRef.current?.rideId) return;
+        offersBeforeAcceptRef.current = null;
+        confirmingDriverRef.current = null;
+        confirmChecksRef.current = 0;
+        setError(null);
+        invalidateWalletCache();
+        invalidateCached('trips.upcoming');
+        noteRideBooked(payload);
+        setRideState((previous) => (previous?.rideId === payload.rideId ? null : previous));
         return;
       }
 
@@ -1912,6 +1930,7 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
           ...previous,
           tripCode: previous.tripCode ?? restored.tripCode,
           paysCash: restored.paysCash ?? previous.paysCash,
+          scheduledFor: restored.scheduledFor ?? previous.scheduledFor,
           group: restored.group ?? previous.group,
           waiting: restored.waiting ?? previous.waiting,
           waitingLine: restored.waitingLine ?? previous.waitingLine,

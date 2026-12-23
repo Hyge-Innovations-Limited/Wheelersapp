@@ -2,7 +2,7 @@ import { GroupNoteBanner, GroupOfferSheet } from "@/components/rider/group-offer
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useIsFocused } from "@react-navigation/native";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { parseTripDetails } from "@/lib/trip-details";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -63,6 +63,7 @@ import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { useAuth } from "@/lib/auth";
 import { fetchFreshBalanceNgn, useWalletOverview } from "@/lib/wallet-overview";
 import { cashOffered } from "@/lib/cash";
+import { onRideBooked } from "@/lib/ride-booked";
 import { useGoHome } from "@/hooks/use-go-home";
 
 const { colors, fonts } = rider;
@@ -175,6 +176,16 @@ export default function MatchingScreen() {
   const staleRideIdRef = useRef<string | null>(null);
   const navigatedRef = useRef(false);
   const rideAtMountRef = useRef(currentRide);
+  // A ride for later booked ahead (23 Dec 2026): it waits in Trips, Upcoming, until its pickup time.
+  useEffect(
+    () =>
+      onRideBooked(() => {
+        if (navigatedRef.current) return;
+        navigatedRef.current = true;
+        router.replace({ pathname: "/rider/history", params: { tab: "scheduled", toast: "Ride booked" } } as Href);
+      }),
+    [router],
+  );
   // What this trip was searched with (from Set your price, or the search on screen when opened
   // from elsewhere): search again keeps it after the finished search is put away. Never an
   // ended ride's or another trip's details.
@@ -640,8 +651,9 @@ export default function MatchingScreen() {
         void handleAccept(payOffer.driverId, payStep.fareNgn);
       }}
       // Cash to the driver (18 Nov 2026), while the server offers it: nothing held, so a short wallet does not matter.
+      // Never for a ride for later (23 Dec 2026): those are paid from the wallet.
       onPayCash={
-        cashOffered(wallet)
+        cashOffered(wallet) && !currentRide?.scheduledFor
           ? () => {
               if (!payOffer || !payStep) return;
               setAcceptingFor(payOffer.driverId);

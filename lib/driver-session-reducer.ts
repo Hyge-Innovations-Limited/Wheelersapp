@@ -63,6 +63,9 @@ export type RideOffer = {
    * are measured from that drop-off, not from where the car is now.
    */
   afterCurrentTrip?: boolean;
+  /** A ride for later: the card says "Scheduled ride · 9:30 AM". */
+  scheduled?: boolean;
+  scheduledFor?: string;
   plannedDistanceKm?: number;
   plannedDurationSeconds?: number;
   /**
@@ -930,6 +933,8 @@ export function reduceDriverSession(
       minRatePerKmNgn: getNumber(payload.minRatePerKmNgn),
       maxRatePerKmNgn: getNumber(payload.maxRatePerKmNgn),
       afterCurrentTrip: payload.afterCurrentTrip === true,
+      scheduled: payload.scheduled === true,
+      scheduledFor: typeof payload.scheduledFor === 'string' ? payload.scheduledFor : undefined,
       plannedDistanceKm: getNumber(payload.plannedDistanceKm),
       plannedDurationSeconds: getNumber(payload.plannedDurationSeconds),
       pickupDistanceKm: getNumber(payload.pickupDistanceKm),

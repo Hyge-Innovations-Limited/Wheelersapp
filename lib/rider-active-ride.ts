@@ -57,6 +57,8 @@ export type RestoredRide = {
   groupNote?: { id: string; text: string } | null;
   /** A booked group ride: who else is in the car and the stops (lib/rider-group-trip.ts). */
   group?: RiderGroupTrip;
+  /** A ride for later: wallet only, so no Cash (23 Dec 2026). */
+  scheduledFor?: string;
   tripCode?: string;
   /** The driver is at the pickup: the meter (lib/waiting.ts). Absent: not arrived, or an older server. */
   waiting?: WaitingInfo;
@@ -115,6 +117,7 @@ function restoredSearchFrom(ride: RiderActiveRideDetail, now: number): RestoredR
     groupCounter: parseGroupCounter(ride.search.groupCounter),
     groupNote: parseGroupNote(ride.search.groupNote),
     autoAcceptSupported: true,
+    ...(ride.scheduledFor ? { scheduledFor: ride.scheduledFor } : {}),
     ...(parseTripDetails(ride.tripDetails) ? { tripDetails: parseTripDetails(ride.tripDetails) } : {}),
     ...(typeof ride.autoAccept === 'boolean' ? { autoAcceptChosen: ride.autoAccept } : {}),
     offers: ride.search.offers
@@ -159,6 +162,7 @@ export function restoredRideFrom(ride: RiderActiveRideDetail | null | undefined,
     restored: true,
     ...(ride.tripCode && status === 'matched' ? { tripCode: ride.tripCode } : {}),
     ...(ride.paymentMethod === 'CASH' ? { paysCash: true } : {}),
+    ...(ride.scheduledFor ? { scheduledFor: ride.scheduledFor } : {}),
     ...(parseRiderGroupTrip(ride.group) ? { group: parseRiderGroupTrip(ride.group) } : {}),
     ...waitingFields(ride.waiting, status, now, ride.paymentMethod === 'CASH'),
     ...safetyFields(ride),

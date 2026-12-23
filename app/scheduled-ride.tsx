@@ -95,17 +95,31 @@ export default function ScheduledRideScreen() {
   }
 
   const when = parseDate(ride.scheduledFor);
-  const hasPrice = typeof ride.fareEstimateNgn === "number" && Number.isFinite(ride.fareEstimateNgn);
-  const searching = ride.status === "DISPATCHING";
+  // Booked ahead (23 Dec 2026): a driver is held for the pickup time and the fare is set.
+  const booking = ride.booking ?? null;
+  const price = booking ? booking.agreedFareNgn : ride.fareEstimateNgn;
+  const hasPrice = typeof price === "number" && Number.isFinite(price);
+  const searching =
+    ride.status === "DISPATCHING" ||
+    (ride.status === "DISPATCHED" && !booking && (ride.rideStatus === "REQUESTED" || ride.rideStatus === "MATCHING"));
+  const car = booking ? [booking.vehicleModel, booking.vehiclePlate].filter(Boolean).join(" · ") : "";
 
-  const steps = [
-    { title: "We start the search", body: "Shortly before your pickup time. You get a notification when it starts." },
-    { title: "You choose your driver", body: "Open the app to see drivers' offers and accept one." },
-    {
-      title: when ? `Your driver comes for ${timeWords(when)}` : "Your driver comes",
-      body: "You are charged only after you accept a driver.",
-    },
-  ];
+  const steps = booking
+    ? [
+        { title: "Reminders", body: "From 1 hour before, to you and your driver." },
+        {
+          title: when ? `${booking.driverName} comes for ${timeWords(when)}` : `${booking.driverName} comes`,
+          body: "Paid from your wallet. Cancelling is free.",
+        },
+      ]
+    : [
+        { title: "We start the search", body: "Shortly before your pickup time. You get a notification when it starts." },
+        { title: "You choose your driver", body: "Open the app to see drivers' offers and accept one." },
+        {
+          title: when ? `Your driver comes for ${timeWords(when)}` : "Your driver comes",
+          body: "You are charged only after you accept a driver.",
+        },
+      ];
 
   const confirmCancel = () => {
     Alert.alert(
@@ -154,7 +168,7 @@ export default function ScheduledRideScreen() {
       <StatusBar style="dark" />
       <View style={styles.header}>
         <RBack onPress={goBack} />
-        <RPill label={searching ? "Finding your driver" : "Ride scheduled"} tone="green" />
+        <RPill label={booking ? "Driver booked" : searching ? "Finding your driver" : "Ride scheduled"} tone="green" />
       </View>
 
       <View style={styles.head}>
@@ -168,7 +182,7 @@ export default function ScheduledRideScreen() {
         </View>
         {hasPrice ? (
           <RText color={colors.orangeText} style={styles.price} variant="figure">
-            {naira(ride.fareEstimateNgn)}
+            {naira(price)}
           </RText>
         ) : null}
       </View>
@@ -188,6 +202,17 @@ export default function ScheduledRideScreen() {
           </RText>
         </View>
       </RCard>
+
+      {booking ? (
+        <RCard style={styles.driver} tone="card">
+          <RText style={styles.address}>{booking.driverName}</RText>
+          {car ? (
+            <RText color={colors.muted} variant="small">
+              {car}
+            </RText>
+          ) : null}
+        </RCard>
+      ) : null}
 
       <View>
         <RText style={styles.nextLabel} variant="label">
@@ -255,6 +280,7 @@ const styles = StyleSheet.create({
   markLine: { width: 2, flexGrow: 1, marginVertical: 4, backgroundColor: colors.line },
   markTo: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.orange },
   routeWords: { flex: 1, minWidth: 0, gap: 8 },
+  driver: { gap: 2, paddingVertical: 12, paddingHorizontal: 16, borderRadius: rider.radius.lg },
   address: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 20 },
 
   nextLabel: { paddingBottom: 8 },

@@ -273,6 +273,31 @@ export interface ScheduledRide {
   fareEstimateNgn: number | null;
   requestedRideId: string | null;
   createdAt: string;
+  /** Its search began (newer servers, 23 Dec 2026): REQUESTED/MATCHING while searching, BOOKED once a driver is booked. */
+  rideStatus?: string | null;
+  /** The driver booked for it, while BOOKED. */
+  booking?: ScheduledBooking;
+}
+
+export interface ScheduledBooking {
+  rideId: string;
+  status: "BOOKED";
+  scheduledFor: string;
+  agreedFareNgn: number;
+  driverName: string;
+  vehicleModel: string;
+  vehiclePlate: string;
+}
+
+/** A driver's ride booked for later (GET /drivers/me/rides/booked). */
+export interface DriverBookedRide {
+  rideId: string;
+  scheduledFor: string;
+  pickupAddress: string;
+  destAddress: string;
+  riderName?: string | null;
+  agreedFareNgn: number;
+  driverEarningsNgn?: number | null;
 }
 
 interface ScheduledRideListResponse {
@@ -2304,6 +2329,18 @@ export async function getDriverActiveRide(input: {
   });
 }
 
+/** The driver's rides booked for later (newer servers; an older one answers 404, read as none). */
+export async function getDriverBookedRides(input: { accessToken: string }): Promise<{ items: DriverBookedRide[] }> {
+  try {
+    return await getJson<{ items: DriverBookedRide[] }>("/drivers/me/rides/booked", {
+      accessToken: input.accessToken,
+      fallbackError: "Could not load your booked rides.",
+    });
+  } catch {
+    return { items: [] };
+  }
+}
+
 // ─── Driver bids ────────────────────────────────────────────────
 
 export type DriverBidStatus =
@@ -2530,6 +2567,8 @@ export async function sendEscrowUsdc(input: {
 
 export interface RiderActiveRideDetail {
   id: string;
+  /** A ride for later: when the pickup is (newer servers). */
+  scheduledFor?: string;
   /** WALLET, CASH or XLM (how the rider pays this ride). */
   paymentMethod?: string;
   /** People, luggage, pet and a note the ride was booked with (newer servers). */

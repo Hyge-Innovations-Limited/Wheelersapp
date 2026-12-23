@@ -22,6 +22,8 @@ export type PushRouteDeps = {
  * the live ride and the screen showing). Without one, Home restores it. */
 export const CRYPTO_KYC_PUSH_TYPES = ['crypto_kyc_verified', 'crypto_kyc_failed', 'crypto_kyc_rejected'];
 
+export const SCHEDULED_BOOKED_PUSH_TYPES = ['ride:booked', 'ride:scheduled_reminder', 'ride:booked_cancelled'];
+
 export const RIDER_RIDE_PUSH_TYPES = [
   'ride:offer',
   'ride:scheduled_started',
@@ -178,6 +180,14 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
   // The verification decision: that screen says what to fix, or moves an approved driver on.
   if (isDriverApp && (data?.type === 'kyc_rejected' || data?.type === 'kyc_approved')) {
     navigate('/driver/onboarding/pending');
+    return;
+  }
+  // A ride for later booked ahead (23 Dec 2026): booked, a reminder, or cancelled. Before it goes live: where
+  // it waits (the driver's Home card, the rider's Upcoming); once live (a reminder says so): the trip.
+  if (typeof data?.type === 'string' && SCHEDULED_BOOKED_PUSH_TYPES.includes(data.type)) {
+    const live = data.live === true || data.live === 'true';
+    if (isDriverApp) navigate(live ? '/driver/(tabs)/active' : '/driver/(tabs)/home');
+    else navigate(live ? '/rider/active-trip' : '/rider/history?tab=scheduled');
     return;
   }
   // A new request: the Active tab with that request's card on top; if the

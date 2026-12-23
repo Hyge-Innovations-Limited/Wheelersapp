@@ -61,7 +61,8 @@ function mapStatusLabel(ride: ScheduledRide): string {
     case "DISPATCHING":
       return "Starting soon";
     case "DISPATCHED":
-      return "Live request sent";
+      if (ride.booking) return "Driver booked";
+      return ride.rideStatus === "REQUESTED" || ride.rideStatus === "MATCHING" ? "Finding your driver" : "Live request sent";
     case "CANCELLED":
       return "Cancelled";
     case "EXPIRED":

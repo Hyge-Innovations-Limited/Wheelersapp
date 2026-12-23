@@ -13,6 +13,7 @@ import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { checkPapersGate, PAPERS_GATE_BODY, PAPERS_GATE_TITLE } from '@/lib/papers-gate';
 import { getDriverPapers, getDriverStats, getDriverEarnings, type DriverStatsResponse } from '@/lib/api';
 import { DriverRequestFeed } from '@/components/driver-request-feed';
+import { DriverBookedRides } from '@/components/driver-booked-rides';
 import { driverOwed } from '@/lib/cash';
 import { TopUpSheet } from '@/components/TopUpSheet';
 import { useDriverSession } from '@/lib/driver-session';
@@ -458,6 +459,9 @@ export default function DriverHomeScreen() {
             </OnLight>
           </Pressable>
         ) : null}
+
+        {/* A ride for later booked ahead (23 Dec 2026): when, where, and a cancel. */}
+        {!currentRide ? <DriverBookedRides /> : null}
 
         {/* Metrics row */}
         <View style={[styles.metricsCard, { paddingVertical: responsive.scale(14) }]}>
