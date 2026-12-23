@@ -10,6 +10,7 @@ import { DRIVER_TERMS_KEY, afterAccepting, hasAcceptedTerms } from "@/lib/terms-
 import { storeLocalAccessToken } from "@/lib/access-token";
 import { persistAuthenticatedRole } from "@/lib/auth-state";
 import { resolvePostAuthRoute } from "@/lib/post-auth";
+import { replaceClearingHistory } from "@/lib/leave-sign-in";
 import { useAuth } from "@/lib/auth";
 import {
   getGoogleIosClientId,
@@ -75,7 +76,7 @@ export default function DriverAuthScreen() {
       await refreshAuthState();
 
       const route = await resolvePostAuthRoute(nextState, result.accessToken);
-      router.replace(route);
+      replaceClearingHistory(router, route);
     } catch (error: unknown) {
       if (
         error &&
@@ -126,7 +127,7 @@ export default function DriverAuthScreen() {
       await refreshAuthState();
 
       const route = await resolvePostAuthRoute(nextState, result.accessToken);
-      router.replace(route);
+      replaceClearingHistory(router, route);
     } catch (error: unknown) {
       if (
         error &&

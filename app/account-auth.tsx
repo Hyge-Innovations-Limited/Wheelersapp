@@ -26,6 +26,7 @@ import {
 } from "@/lib/api";
 import { persistAuthenticatedRole } from "@/lib/auth-state";
 import { resolvePostAuthRoute } from "@/lib/post-auth";
+import { replaceClearingHistory } from "@/lib/leave-sign-in";
 import { getDisplayErrorMessage } from "@/lib/errors";
 import { theme } from "@/theme";
 import { toUserMessage } from "@/lib/error-messages";
@@ -141,7 +142,7 @@ export default function AccountAuthScreen() {
       // path — otherwise an email signup lands on the dashboard without ever
       // submitting documents.
       const route = await resolvePostAuthRoute(nextState, response.accessToken);
-      router.replace(route);
+      replaceClearingHistory(router, route);
     } catch (error) {
       const fallback =
         mode === "signup" ? "Could not create your account." : "Could not sign in.";

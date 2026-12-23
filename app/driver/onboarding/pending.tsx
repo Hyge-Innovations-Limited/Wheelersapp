@@ -17,6 +17,7 @@ import { useDriverOnboarding } from "@/lib/driver-onboarding";
 import { FIXABLE_STEPS, KYC_STEP_LABELS, KYC_STEP_ROUTES, fixStepsFrom } from "@/lib/kyc-steps";
 import { OnboardingSignOut } from "@/components/onboarding-sign-out";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
+import { replaceClearingHistory } from "@/lib/leave-sign-in";
 
 export default function PendingScreen() {
   const router = useRouter();
@@ -58,7 +59,7 @@ export default function PendingScreen() {
 
   useEffect(() => {
     if (kycStatus === "APPROVED") {
-      const timer = setTimeout(() => router.replace("/driver/(tabs)/home" as any), 2000);
+      const timer = setTimeout(() => replaceClearingHistory(router, "/driver/(tabs)/home" as any), 2000);
       return () => clearTimeout(timer);
     }
   }, [kycStatus]);
@@ -85,7 +86,7 @@ export default function PendingScreen() {
             </AppText>
           </Animated.View>
         </View>
-        <AppButton title="Go to Dashboard" onPress={() => router.replace("/driver/(tabs)/home" as any)} />
+        <AppButton title="Go to Dashboard" onPress={() => replaceClearingHistory(router, "/driver/(tabs)/home" as any)} />
       </AppScreen>
     );
   }

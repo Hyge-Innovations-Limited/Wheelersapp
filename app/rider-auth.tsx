@@ -19,6 +19,7 @@ import {
   loadGoogleSignin,
 } from "@/lib/google-signin";
 import { toUserMessage } from "@/lib/error-messages";
+import { replaceClearingHistory } from "@/lib/leave-sign-in";
 
 /**
  * Where the rider app opens: Apple, Google, or email.
@@ -42,7 +43,7 @@ export default function RiderAuthScreen() {
       const stored = await readStoredAuthState();
       if (cancelled || hasNavigated.current || !stored) return;
       hasNavigated.current = true;
-      router.replace(getAuthenticatedRoute(stored));
+      replaceClearingHistory(router, getAuthenticatedRoute(stored));
     })();
 
     return () => {
@@ -59,7 +60,7 @@ export default function RiderAuthScreen() {
     const state = await persistAuthenticatedRole("RIDER");
     await refreshAuthState();
     hasNavigated.current = true;
-    router.replace(getAuthenticatedRoute(state));
+    replaceClearingHistory(router, getAuthenticatedRoute(state));
   }
 
   function reportFailure(error: unknown, fallback: string) {
