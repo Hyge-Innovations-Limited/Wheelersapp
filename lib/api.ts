@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { targetAuthRole } from "@/lib/app-variant";
 import type { TripDetails } from "@/lib/trip-details";
+import type { RideOffer } from "@/lib/ride-offers";
 import { fetchJsonWithin, NoAnswerError } from "@/lib/request-time-limit";
 import type { KycPhotoIds, KycPhotoImages } from "@/lib/kyc-photos";
 
@@ -277,6 +278,21 @@ export interface ScheduledRide {
   rideStatus?: string | null;
   /** The driver booked for it, while BOOKED. */
   booking?: ScheduledBooking;
+  /** The rider's own price, when they set one (newer servers, 25 Dec 2026). */
+  riderOfferNgn?: number | null;
+  /** Still looking for a driver (newer servers, 25 Dec 2026): the price on offer, until when, and drivers' offers. */
+  search?: ScheduledSearch;
+}
+
+export interface ScheduledSearch {
+  /** The live ride the offers are on (what Accept and a new price are sent for). */
+  rideId: string;
+  riderOfferNgn: number | null;
+  /** The lowest price the rider may move to. */
+  minOfferNgn?: number | null;
+  /** Drivers see it in their feed until then (15 min before pickup); after it, the last search runs. */
+  listedUntil: string | null;
+  offers: RideOffer[];
 }
 
 export interface ScheduledBooking {
@@ -1452,6 +1468,8 @@ export async function createScheduledRide(input: {
   stops?: RideEstimateWaypoint[];
   paymentMethod?: "wallet_balance";
   tripDetails?: TripDetails;
+  /** The rider's own price (25 Dec 2026); left out: the suggested price. Older servers ignore it. */
+  riderOfferNgn?: number;
 }): Promise<{ item: ScheduledRide }> {
   return postJson<{ item: ScheduledRide }>(
     "/scheduled-rides",
@@ -1462,6 +1480,7 @@ export async function createScheduledRide(input: {
       stops: input.stops ?? [],
       paymentMethod: input.paymentMethod ?? "wallet_balance",
       ...(input.tripDetails ? { tripDetails: input.tripDetails } : {}),
+      ...(input.riderOfferNgn !== undefined ? { riderOfferNgn: Math.round(input.riderOfferNgn) } : {}),
     },
     {
       accessToken: input.accessToken,
@@ -2376,10 +2395,28 @@ export interface DriverBidRecord {
     fareEstimateNgn: number | null;
     distanceKm: number | null;
     pricingVersion?: number;
+    /** A ride for later (newer servers, 25 Dec 2026). */
+    scheduledFor?: string | null;
     matchedAt: string | null;
     completedAt: string | null;
     cancelledAt: string | null;
   };
+}
+
+/**
+ * Rides for later near the driver still taking offers (newer servers, 25 Dec 2026): each the same card a live request
+ * is (the ride:offer payload). An older server answers 404: no list.
+ */
+export async function getDriverScheduledRequests(input: {
+  accessToken: string;
+  lat: number;
+  lng: number;
+}): Promise<{ items: unknown[] }> {
+  const params = new URLSearchParams({ lat: String(input.lat), lng: String(input.lng) });
+  return getJson<{ items: unknown[] }>(`/drivers/me/scheduled-requests?${params.toString()}`, {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load scheduled rides.",
+  });
 }
 
 export interface DriverBidsResponse {

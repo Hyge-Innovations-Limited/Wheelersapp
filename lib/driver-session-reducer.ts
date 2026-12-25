@@ -99,6 +99,8 @@ export type RideOffer = {
   groupMembers?: GroupSeat[];
   /** People, luggage, pet and the rider's note. Absent: booked without them. */
   tripDetails?: TripDetails;
+  /** A ride for later from the feed's list (25 Dec 2026), not a live broadcast: quiet, replaced by each fetch. */
+  listed?: boolean;
   /** Bid again on a search that ended (lib/late-bids.ts): its bid says so to the server; no clock, places are areas. */
   late?: boolean;
   yourLastBidNgn?: number;
@@ -515,6 +517,8 @@ export function hydrateBidRecords(
       agreedFareNgn: number | null;
       fareEstimateNgn: number | null;
       pricingVersion?: number;
+      /** A ride for later (newer servers, 25 Dec 2026): its bid stays until go-live, 15 min before pickup. */
+      scheduledFor?: string | null;
     };
   }>,
   now: number = Date.now(),
@@ -575,7 +579,11 @@ export function hydrateBidRecords(
     }
     if (prev.currentRide?.rideId === rec.rideId) continue;
     const createdMs = Date.parse(rec.createdAt);
-    if (!Number.isFinite(createdMs) || now - createdMs > BID_BACKFILL_WINDOW_MS) continue;
+    // A ride for later: open until go-live (15 min before pickup), however long ago the bid was sent.
+    const pickupMs = rec.ride.scheduledFor ? Date.parse(rec.ride.scheduledFor) : NaN;
+    const goLiveMs = Number.isFinite(pickupMs) ? pickupMs - 15 * 60_000 : NaN;
+    const forLater = Number.isFinite(goLiveMs) && goLiveMs > now;
+    if (!Number.isFinite(createdMs) || (!forLater && now - createdMs > BID_BACKFILL_WINDOW_MS)) continue;
 
     const offer: RideOffer = {
       rideId: rec.rideId,
@@ -586,8 +594,11 @@ export function hydrateBidRecords(
       fareEstimateNgn: rec.ride.fareEstimateNgn ?? rec.amountNgn,
       riderOfferNgn: rec.ride.riderOfferNgn ?? undefined,
       pricingVersion: pricingVersionOf(rec.ride.pricingVersion),
-      expiresAt: new Date(createdMs + 90_000).toISOString(),
+      expiresAt: new Date(forLater ? goLiveMs : createdMs + 90_000).toISOString(),
       receivedAtMs: createdMs,
+      ...(forLater
+        ? { scheduled: true, scheduledFor: rec.ride.scheduledFor ?? undefined, bidsCloseAt: new Date(goLiveMs).toISOString() }
+        : {}),
     };
     let bid: PendingBid | null = null;
     if (rec.status === 'PENDING') {
@@ -901,6 +912,85 @@ export function applyActiveRideSnapshot(
   };
 }
 
+/** A request card from a `ride:offer` payload (the socket's, or a listed ride's from the feed). Null without a route. */
+export function parseRideOfferPayload(payload: Record<string, unknown>, now: number): RideOffer | null {
+  const pickup = parseWaypoint(payload.pickup);
+  const destination = parseWaypoint(payload.destination);
+  if (!pickup || !destination) return null;
+  return {
+    rideId: getString(payload.rideId) ?? '',
+    riderId: getString(payload.riderId) ?? '',
+    pickup,
+    destination,
+    stops: parseWaypointList(payload.stops),
+    fareEstimateNgn: getNumber(payload.fareEstimateNgn) ?? 0,
+    riderOfferNgn: getNumber(payload.riderOfferNgn),
+    minOfferNgn: getNumber(payload.minOfferNgn),
+    ratePerKmNgn: getNumber(payload.ratePerKmNgn),
+    bookingFeeNgn: getNumber(payload.bookingFeeNgn),
+    pricingVersion: pricingVersionOf(payload.pricingVersion),
+    maxOfferNgn: getNumber(payload.maxOfferNgn),
+    minRatePerKmNgn: getNumber(payload.minRatePerKmNgn),
+    maxRatePerKmNgn: getNumber(payload.maxRatePerKmNgn),
+    afterCurrentTrip: payload.afterCurrentTrip === true,
+    scheduled: payload.scheduled === true,
+    scheduledFor: typeof payload.scheduledFor === 'string' ? payload.scheduledFor : undefined,
+    plannedDistanceKm: getNumber(payload.plannedDistanceKm),
+    plannedDurationSeconds: getNumber(payload.plannedDurationSeconds),
+    pickupDistanceKm: getNumber(payload.pickupDistanceKm),
+    pickupEtaSeconds: getNumber(payload.pickupEtaSeconds),
+    expiresAt: getString(payload.expiresAt) ?? '',
+    receivedAtMs: now,
+    bidsCloseAt: getString(payload.bidsCloseAt),
+    paymentMethod: getString(payload.paymentMethod),
+    riderName: getString(payload.riderName),
+    riderRating: getNumber(payload.riderRating),
+    riderTripCount: getNumber(payload.riderTripCount),
+    route: payload.route as RideRouteGeometry | undefined,
+    isGroupRide: payload.isGroupRide === true,
+    riderCount: getNumber(payload.riderCount),
+    stopKinds: Array.isArray(payload.stopKinds)
+      ? payload.stopKinds.filter(
+          (k): k is 'pickup' | 'dropoff' => k === 'pickup' || k === 'dropoff',
+        )
+      : undefined,
+    groupMembers:
+      Array.isArray(payload.groupMembers) && payload.groupMembers.length > 0
+        ? (payload.groupMembers as GroupSeat[])
+        : undefined,
+    tripDetails: parseTripDetails(payload.tripDetails),
+  };
+}
+
+/**
+ * Rides for later still listed near the driver (GET /drivers/me/scheduled-requests, 25 Dec 2026), into the normal
+ * request feed. Quiet: no ring and not on Home (as if already rung), the screen is never taken over. A live request
+ * for the same ride (its search woken) and a ride already bid on keep their own cards; a listed ride no longer
+ * listed (taken, cancelled, gone live) leaves.
+ */
+export function mergeListedOffers(prev: DriverSessionState, items: unknown[], now: number = Date.now()): DriverSessionState {
+  const listed: RideOffer[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const offer = parseRideOfferPayload(item as Record<string, unknown>, now);
+    if (!offer || !offer.rideId || offer.scheduled !== true) continue;
+    if (prev.pendingBids[offer.rideId] && !prev.pendingBids[offer.rideId].outcome) continue;
+    listed.push({ ...offer, listed: true, receivedAtMs: 0 });
+  }
+  const live = prev.offers.filter((offer) => !offer.listed);
+  const liveIds = new Set(live.map((offer) => offer.rideId));
+  const fresh = listed.filter((offer) => !liveIds.has(offer.rideId));
+  const before = prev.offers.filter((offer) => offer.listed);
+  const same =
+    before.length === fresh.length &&
+    before.every((offer, index) => {
+      const next = fresh[index];
+      return next && next.rideId === offer.rideId && next.riderOfferNgn === offer.riderOfferNgn && next.expiresAt === offer.expiresAt;
+    });
+  if (same) return prev;
+  return { ...prev, offers: [...live, ...fresh] };
+}
+
 /**
  * Apply one gateway message. Returns the next state, or `null` when the
  * message is not a session transition (errors, chat, wallet pings) — the
@@ -913,53 +1003,8 @@ export function reduceDriverSession(
   now: number = Date.now(),
 ): DriverSessionState | null {
   if (type === 'ride:offer') {
-    const pickup = parseWaypoint(payload.pickup);
-    const destination = parseWaypoint(payload.destination);
-    if (!pickup || !destination) return prev;
-
-    const incoming: RideOffer = {
-      rideId: getString(payload.rideId) ?? '',
-      riderId: getString(payload.riderId) ?? '',
-      pickup,
-      destination,
-      stops: parseWaypointList(payload.stops),
-      fareEstimateNgn: getNumber(payload.fareEstimateNgn) ?? 0,
-      riderOfferNgn: getNumber(payload.riderOfferNgn),
-      minOfferNgn: getNumber(payload.minOfferNgn),
-      ratePerKmNgn: getNumber(payload.ratePerKmNgn),
-      bookingFeeNgn: getNumber(payload.bookingFeeNgn),
-      pricingVersion: pricingVersionOf(payload.pricingVersion),
-      maxOfferNgn: getNumber(payload.maxOfferNgn),
-      minRatePerKmNgn: getNumber(payload.minRatePerKmNgn),
-      maxRatePerKmNgn: getNumber(payload.maxRatePerKmNgn),
-      afterCurrentTrip: payload.afterCurrentTrip === true,
-      scheduled: payload.scheduled === true,
-      scheduledFor: typeof payload.scheduledFor === 'string' ? payload.scheduledFor : undefined,
-      plannedDistanceKm: getNumber(payload.plannedDistanceKm),
-      plannedDurationSeconds: getNumber(payload.plannedDurationSeconds),
-      pickupDistanceKm: getNumber(payload.pickupDistanceKm),
-      pickupEtaSeconds: getNumber(payload.pickupEtaSeconds),
-      expiresAt: getString(payload.expiresAt) ?? '',
-      receivedAtMs: now,
-      bidsCloseAt: getString(payload.bidsCloseAt),
-      paymentMethod: getString(payload.paymentMethod),
-      riderName: getString(payload.riderName),
-      riderRating: getNumber(payload.riderRating),
-      riderTripCount: getNumber(payload.riderTripCount),
-      route: payload.route as RideRouteGeometry | undefined,
-      isGroupRide: payload.isGroupRide === true,
-      riderCount: getNumber(payload.riderCount),
-      stopKinds: Array.isArray(payload.stopKinds)
-        ? payload.stopKinds.filter(
-            (k): k is 'pickup' | 'dropoff' => k === 'pickup' || k === 'dropoff',
-          )
-        : undefined,
-      groupMembers:
-        Array.isArray(payload.groupMembers) && payload.groupMembers.length > 0
-          ? (payload.groupMembers as GroupSeat[])
-          : undefined,
-      tripDetails: parseTripDetails(payload.tripDetails),
-    };
+    const incoming = parseRideOfferPayload(payload, now);
+    if (!incoming) return prev;
 
     // A re-broadcast for a ride we've already BID on is the rider talking
     // back (usually a counter-offer). It updates the bid card — it must

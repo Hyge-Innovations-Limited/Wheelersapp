@@ -271,7 +271,16 @@ type RideSessionContextValue = {
   restoreRide: () => Promise<void>;
   /** The pay sheet opened or closed for one driver. Fire and forget; never throws, never shows anything. */
   notifyPaySheet: (driverId: string, open: boolean) => void;
+  /**
+   * A ride for later's own search (25 Dec 2026), on its Scheduled screen: take a driver's offer (from the wallet) or
+   * move the rider's price. The search on screen, if any, is untouched. Resolves on the server's yes; throws its words.
+   */
+  actOnRideForLater: (input: ForLaterAction) => Promise<void>;
 };
+
+export type ForLaterAction =
+  | { kind: 'accept'; rideId: string; driverId: string; driverUserId: string; agreedFareNgn: number }
+  | { kind: 'price'; rideId: string; amountNgn: number };
 
 type GatewayMessage = {
   type?: string;
@@ -324,6 +333,9 @@ const defaultContext: RideSessionContextValue = {
     throw new Error('Ride session is unavailable.');
   },
   routeOutcome: null,
+  actOnRideForLater: async () => {
+    throw new Error('Ride session is unavailable.');
+  },
   cancelPendingRoute: async () => true,
   cancelRide: async () => {
     throw new Error('Ride session is unavailable.');
@@ -718,6 +730,13 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // ── A driver's offer on a ride for later (25 Dec 2026) ───────────────
+      // It belongs to that ride's Scheduled screen, never to the search on screen: the list is read again.
+      if (type === 'ride:scheduled_offer') {
+        invalidateCached('trips.upcoming');
+        return;
+      }
+
       // ── A driver has bid on this ride ───────────────────────────────────
       if (type === 'ride:counter_offer') {
         const driverId = getString(payload.driverId);
@@ -772,7 +791,8 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       if (type === 'ride:rider_counter_offer:accepted') {
         const bidsCloseAt = getString(payload.bidsCloseAt);
         if (bidsCloseAt) {
-          setRideState((previous) => (previous ? { ...previous, bidsCloseAt } : previous));
+          // Another ride's (a ride for later's, on its Scheduled screen) is not this search's clock.
+          setRideState((previous) => (previous && isForRide(previous, payload) ? { ...previous, bidsCloseAt } : previous));
         }
         return;
       }
@@ -831,7 +851,14 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       // A ride for later booked ahead (23 Dec 2026): the driver is held for the pickup time, nothing is live yet.
       // The search on screen ends here; the ride waits in Trips, Upcoming.
       if (type === 'ride:booked') {
-        if (typeof payload.rideId !== 'string' || payload.rideId !== currentRideRef.current?.rideId) return;
+        if (typeof payload.rideId !== 'string' || payload.rideId !== currentRideRef.current?.rideId) {
+          // A ride for later booked from its Scheduled screen (25 Dec 2026): that screen and the wallet show it.
+          if (typeof payload.rideId === 'string') {
+            invalidateWalletCache();
+            invalidateCached('trips.upcoming');
+          }
+          return;
+        }
         offersBeforeAcceptRef.current = null;
         confirmingDriverRef.current = null;
         confirmChecksRef.current = 0;
@@ -1805,6 +1832,41 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
     [sendEnvelope],
   );
 
+  const actOnRideForLater = useCallback(
+    async (input: ForLaterAction): Promise<void> => {
+      const requestType = input.kind === 'accept' ? 'ride:accept_offer' : 'ride:rider_counter_offer';
+      const okType = input.kind === 'accept' ? 'ride:accept_offer:accepted' : 'ride:rider_counter_offer:accepted';
+      const reply = waitForReply(
+        [okType, 'ride:accept_offer:rejected', 'error'],
+        input.rideId,
+        20_000,
+        (type, payload) =>
+          type === 'error' ? getString(payload.requestType) === requestType : type !== 'ride:accept_offer:rejected' || input.kind === 'accept',
+      );
+      if (input.kind === 'accept') {
+        await sendEnvelope('ride:accept_offer', {
+          rideId: input.rideId,
+          driverId: input.driverId,
+          driverUserId: input.driverUserId,
+          agreedFareNgn: Math.round(input.agreedFareNgn),
+          // A ride for later is wallet only.
+          paymentMethod: 'WALLET',
+        });
+      } else {
+        await sendEnvelope('ride:rider_counter_offer', { rideId: input.rideId, counterOfferNgn: Math.round(input.amountNgn) });
+      }
+      const answer = await reply;
+      // Whatever the answer, the list says where the ride is now.
+      invalidateCached('trips.upcoming');
+      if (!answer) throw new Error('No answer from Wheelers. Check your connection and try again.');
+      if (answer.type !== okType) {
+        throw new Error(getString(answer.payload.message) ?? 'That did not go through. Try again.');
+      }
+      if (input.kind === 'accept') invalidateWalletCache();
+    },
+    [sendEnvelope, waitForReply],
+  );
+
   useEffect(() => {
     userRef.current = user;
   }, [user]);
@@ -2112,8 +2174,10 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
       restoreRide,
       notifyPaySheet,
       sendWaiting,
+      actOnRideForLater,
     }),
     [
+      actOnRideForLater,
       acceptOffer,
       setAutoBook,
       cancelRide,

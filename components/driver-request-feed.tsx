@@ -16,6 +16,8 @@ import { useDriverSession } from '@/lib/driver-session';
 import { haversineKm } from '@/lib/geo';
 import { useAppLocation } from '@/lib/location';
 import { TripDetailsChips } from '@/components/TripDetailsChips';
+import { ScheduledBadge } from '@/components/scheduled-badge';
+import { scheduledLabel } from '@/lib/scheduled-label';
 import { clearOfferFocus, subscribeOfferFocus } from '@/lib/push-routing';
 import { stopRideRequestSound } from '@/lib/sounds';
 import { theme } from '@/theme';
@@ -32,6 +34,8 @@ function formatNgn(amount: number): string {
 function countdown(toMs: number, now: number): string | null {
   const remaining = Math.floor((toMs - now) / 1000);
   if (remaining <= 0) return null;
+  // A ride for later takes offers for hours (25 Dec 2026): "3h 20m", not "200:00".
+  if (remaining >= 3600) return `${Math.floor(remaining / 3600)}h ${Math.floor((remaining % 3600) / 60)}m`;
   return `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 }
 
@@ -257,6 +261,11 @@ export function DriverRequestFeed({ fullHeight = false, onEnded = NONE }: { full
         <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
           {offer.pickup.address} → {offer.destination.address}
         </AppText>
+        {scheduledLabel(offer) ? (
+          <AppText variant="caption" color={theme.colors.danger} numberOfLines={1}>
+            {scheduledLabel(offer)}
+          </AppText>
+        ) : null}
 
         {accepted ? (
           <AppText variant="bodySmall" color={theme.colors.muted}>Starting your trip…</AppText>
@@ -364,6 +373,7 @@ export function DriverRequestFeed({ fullHeight = false, onEnded = NONE }: { full
               </AppText>
             </View>
           ) : null}
+          {scheduledLabel(offer) ? <ScheduledBadge label={scheduledLabel(offer) as string} /> : null}
           <View style={styles.topRow}>
             <View>
               <AppText variant="h2" color={red ? theme.colors.danger : stale ? theme.colors.muted : theme.colors.orange}>

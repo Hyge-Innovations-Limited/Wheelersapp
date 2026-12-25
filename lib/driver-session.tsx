@@ -19,6 +19,7 @@ import {
   getBackendWebSocketUrl,
   getDriverActiveRide,
   getDriverBids,
+  getDriverScheduledRequests,
   isBackendConfigured,
   type DriverActiveRide,
 } from '@/lib/api';
@@ -34,6 +35,7 @@ import { riderCancelledNotice, showDriverNotice } from '@/lib/driver-notice';
 import { pauseStandbyUpdates, resumeStandbyIfEnabled } from '@/lib/standby-location';
 import {
   applyActiveRideSnapshot,
+  mergeListedOffers,
   defaultDriverSession,
   dismissBid as dismissBidState,
   dismissMissedOffer as dismissMissedOfferState,
@@ -1171,6 +1173,38 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     }, 30_000);
     return () => clearInterval(timer);
   }, [sendGps]);
+
+  // Rides for later near the driver (25 Dec 2026: in the normal feed, like Bolt): read while online with the app
+  // open, every minute and on coming back to it. Quiet cards (mergeListedOffers); an older server has no list.
+  const sessionOnline = session.status !== 'offline';
+  useEffect(() => {
+    if (!sessionOnline || !isBackendConfigured()) return;
+    let stopped = false;
+    const load = async () => {
+      if (stopped || AppState.currentState !== 'active') return;
+      const coords = lastOnlineCoordsRef.current;
+      if (!coords || !userRef.current) return;
+      try {
+        const accessToken = await getAccessTokenWithRetry(getAccessToken);
+        if (!accessToken || stopped) return;
+        const { items } = await getDriverScheduledRequests({ accessToken, lat: coords.lat, lng: coords.lng });
+        if (!stopped) setSession((prev) => mergeListedOffers(prev, Array.isArray(items) ? items : [], Date.now()));
+      } catch {
+        // No connection, or a server without the list: nothing listed.
+      }
+    };
+    const first = setTimeout(() => void load(), 3_000);
+    const timer = setInterval(() => void load(), 60_000);
+    const subscription = AppState.addEventListener('change', (next: AppStateStatus) => {
+      if (next === 'active') void load();
+    });
+    return () => {
+      stopped = true;
+      clearTimeout(first);
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [sessionOnline, getAccessToken]);
 
   // Coming back from the background is exactly when a match was missed: the
   // socket is dead while the app is suspended, and the rider paid meanwhile.

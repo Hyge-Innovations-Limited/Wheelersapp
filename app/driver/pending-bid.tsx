@@ -238,7 +238,10 @@ export default function PendingBidScreen() {
           }
           return (
             <AppText variant="monoLarge" color={left < 30 ? theme.colors.danger : theme.colors.black} style={styles.countdown}>
-              {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} until this search ends
+              {left >= 3600
+                ? `${Math.floor(left / 3600)}h ${Math.floor((left % 3600) / 60)}m`
+                : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}{' '}
+              until this search ends
             </AppText>
           );
         })() : null}

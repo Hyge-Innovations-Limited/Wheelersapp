@@ -141,6 +141,8 @@ export async function submitScheduledRide(params: {
   stops?: RideEstimateWaypoint[];
   /** People, luggage, pet and a note, for its search. Older servers ignore it. */
   tripDetails?: TripDetails;
+  /** The rider's own price, as on a ride for now (25 Dec 2026). */
+  riderOfferNgn?: number;
 }): Promise<ScheduledRide> {
   const accessToken = await getAccessTokenWithRetry(params.getAccessToken);
   if (!accessToken) {
@@ -155,6 +157,7 @@ export async function submitScheduledRide(params: {
     destination: params.destination,
     stops: params.stops ?? [],
     ...(params.tripDetails ? { tripDetails: params.tripDetails } : {}),
+    ...(params.riderOfferNgn !== undefined ? { riderOfferNgn: params.riderOfferNgn } : {}),
   });
 
   invalidateCached("trips.upcoming");

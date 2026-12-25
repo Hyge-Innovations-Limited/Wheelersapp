@@ -1,9 +1,13 @@
 import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ActivityIndicator, Alert, RefreshControl, StyleSheet, View } from "react-native";
 
+import { OfferCard } from "@/components/rider/offer-card";
+import { PriceCard } from "@/components/rider/price-card";
 import { RBack, RButton, RCard, RLink, RPill, RScreen, RText, naira, rider } from "@/components/rider/kit";
+import type { RideOffer } from "@/lib/ride-offers";
+import { useRideSession } from "@/lib/ride-session";
 import { useHasLoaded } from "@/lib/rider-trips";
 import { useScheduledRides } from "@/lib/scheduled-rides";
 import { parseDate, pickupWords, routeWords, timeWords } from "@/lib/trip-words";
@@ -18,12 +22,21 @@ function first(value: string | string[] | undefined): string | undefined {
 
 export default function ScheduledRideScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  // id: the ride for later; rideId: its live ride (a tapped offer push names that one).
+  const params = useLocalSearchParams<{ id?: string | string[]; rideId?: string | string[] }>();
   const id = first(params.id);
+  const liveRideId = first(params.rideId);
   const { rawItems, isLoading, error, cancelItem, refresh } = useScheduledRides(30);
+  const { actOnRideForLater, restoreRide } = useRideSession();
   const loaded = useHasLoaded(isLoading);
   const [cancelling, setCancelling] = useState(false);
   const [pulling, setPulling] = useState(false);
+  // Drivers' offers while it is still looking (25 Dec 2026): taking one, moving the price.
+  const [acting, setActing] = useState(false);
+  const [declined, setDeclined] = useState<string[]>([]);
+  const [editingPrice, setEditingPrice] = useState(false);
+  const [draftNgn, setDraftNgn] = useState<number | null>(null);
+  const priceCommitRef = useRef<(() => number | null) | null>(null);
 
   async function pullRefresh() {
     if (pulling) return;
@@ -34,7 +47,9 @@ export default function ScheduledRideScreen() {
       setPulling(false);
     }
   }
-  const ride = rawItems.find((item) => item.id === id) ?? null;
+  const ride =
+    rawItems.find((item) => (id ? item.id === id : Boolean(liveRideId) && (item.requestedRideId === liveRideId || item.search?.rideId === liveRideId))) ??
+    null;
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -97,18 +112,101 @@ export default function ScheduledRideScreen() {
   const when = parseDate(ride.scheduledFor);
   // Booked ahead (23 Dec 2026): a driver is held for the pickup time and the fare is set.
   const booking = ride.booking ?? null;
-  const price = booking ? booking.agreedFareNgn : ride.fareEstimateNgn;
+  const price = booking ? booking.agreedFareNgn : ride.search?.riderOfferNgn ?? ride.riderOfferNgn ?? ride.fareEstimateNgn;
   const hasPrice = typeof price === "number" && Number.isFinite(price);
   const searching =
     ride.status === "DISPATCHING" ||
     (ride.status === "DISPATCHED" && !booking && (ride.rideStatus === "REQUESTED" || ride.rideStatus === "MATCHING"));
   const car = booking ? [booking.vehicleModel, booking.vehiclePlate].filter(Boolean).join(" · ") : "";
+  // Still looking (newer servers): the price drivers see, and their offers, cheapest first.
+  const search = !booking ? ride.search ?? null : null;
+  const yourPrice = search?.riderOfferNgn ?? ride.riderOfferNgn ?? ride.fareEstimateNgn ?? null;
+  const minNgn = search?.minOfferNgn ?? 500;
+  const offers: RideOffer[] = (search?.offers ?? [])
+    .filter((offer) => !declined.includes(offer.driverId))
+    .sort((a, b) => a.counterOfferNgn - b.counterOfferNgn);
+  // Past 15 min before pickup a driver taken now comes straight away: the trip opens.
+  const goesLiveNow = !search?.listedUntil || Date.parse(search.listedUntil) <= Date.now();
+
+  const takeOffer = (offer: RideOffer) => {
+    if (!search) return;
+    Alert.alert(
+      `Book ${offer.driverName || "this driver"}?`,
+      `${naira(offer.counterOfferNgn)} is held from your wallet now. Cancelling is free.`,
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "Book",
+          onPress: () => {
+            setActing(true);
+            actOnRideForLater({
+              kind: "accept",
+              rideId: search.rideId,
+              driverId: offer.driverId,
+              driverUserId: offer.driverUserId,
+              agreedFareNgn: offer.counterOfferNgn,
+            })
+              .then(async () => {
+                if (goesLiveNow) {
+                  await restoreRide().catch(() => undefined);
+                  router.replace("/rider/active-trip" as Href);
+                  return;
+                }
+                await refresh();
+              })
+              .catch((acceptError: unknown) => {
+                const message = acceptError instanceof Error ? acceptError.message : "Please try again.";
+                const short = /wallet/i.test(message);
+                Alert.alert(
+                  "Could not book",
+                  message,
+                  short
+                    ? [
+                        { text: "Not now", style: "cancel" },
+                        { text: "Add money", onPress: () => router.push("/rider-add-money" as Href) },
+                      ]
+                    : undefined,
+                );
+                void refresh();
+              })
+              .finally(() => setActing(false));
+          },
+        },
+      ],
+    );
+  };
+
+  const sendPrice = () => {
+    if (!search) return;
+    const amountNgn = priceCommitRef.current?.() ?? draftNgn ?? yourPrice;
+    if (typeof amountNgn !== "number" || !Number.isFinite(amountNgn)) return;
+    setActing(true);
+    actOnRideForLater({ kind: "price", rideId: search.rideId, amountNgn })
+      .then(async () => {
+        setEditingPrice(false);
+        setDraftNgn(null);
+        await refresh();
+      })
+      .catch((priceError: unknown) => {
+        Alert.alert("Could not change your price", priceError instanceof Error ? priceError.message : "Please try again.");
+      })
+      .finally(() => setActing(false));
+  };
 
   const steps = booking
     ? [
         { title: "Reminders", body: "From 1 hour before, to you and your driver." },
         {
           title: when ? `${booking.driverName} comes for ${timeWords(when)}` : `${booking.driverName} comes`,
+          body: "Paid from your wallet. Cancelling is free.",
+        },
+      ]
+    : search
+    ? [
+        { title: "Drivers near you see it", body: "Offers come here. You get a notification." },
+        { title: "You choose your driver", body: "Accept an offer to book them." },
+        {
+          title: when ? `Your driver comes for ${timeWords(when)}` : "Your driver comes",
           body: "Paid from your wallet. Cancelling is free.",
         },
       ]
@@ -214,6 +312,59 @@ export default function ScheduledRideScreen() {
         </RCard>
       ) : null}
 
+      {search ? (
+        <View style={styles.offers}>
+          {editingPrice ? (
+            <>
+              <PriceCard
+                amountNgn={Math.max(minNgn, draftNgn ?? yourPrice ?? minNgn)}
+                commitRef={priceCommitRef}
+                label="Your offer"
+                minNgn={minNgn}
+                note={`Minimum offer: ${naira(minNgn)}`}
+                onChange={setDraftNgn}
+                sideLabel="Now"
+                sideValue={typeof yourPrice === "number" ? naira(yourPrice) : null}
+              />
+              <RButton
+                accessibilityLabel="Send new price"
+                disabled={acting}
+                loading={acting}
+                onPress={sendPrice}
+                size="md"
+                title="Send new price"
+              />
+              <RLink accessibilityLabel="Keep my price" disabled={acting} onPress={() => setEditingPrice(false)} title="Keep my price" />
+            </>
+          ) : (
+            <RCard style={styles.yourPrice} tone="card">
+              <View style={styles.yourPriceWords}>
+                <RText color={colors.muted} variant="small">
+                  Your offer
+                </RText>
+                <RText style={styles.address}>{typeof yourPrice === "number" ? naira(yourPrice) : "Suggested price"}</RText>
+              </View>
+              <RLink accessibilityLabel="Change your price" disabled={acting} onPress={() => setEditingPrice(true)} title="Change" />
+            </RCard>
+          )}
+
+          <RText style={styles.nextLabel} variant="label">
+            {offers.length > 0 ? "OFFERS" : "NO OFFERS YET"}
+          </RText>
+          {offers.map((offer, index) => (
+            <OfferCard
+              busy={acting}
+              featured={index === 0}
+              key={offer.driverId}
+              offer={offer}
+              onAccept={() => takeOffer(offer)}
+              onDecline={() => setDeclined((list) => [...list, offer.driverId])}
+              riderOfferNgn={yourPrice}
+            />
+          ))}
+        </View>
+      ) : null}
+
       <View>
         <RText style={styles.nextLabel} variant="label">
           WHAT HAPPENS NEXT
@@ -284,6 +435,9 @@ const styles = StyleSheet.create({
   address: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 20 },
 
   nextLabel: { paddingBottom: 8 },
+  offers: { gap: 10 },
+  yourPrice: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 16, borderRadius: rider.radius.lg },
+  yourPriceWords: { flex: 1, minWidth: 0, gap: 2 },
   step: { flexDirection: "row", gap: 12 },
   stepRail: { alignItems: "center" },
   stepDot: {

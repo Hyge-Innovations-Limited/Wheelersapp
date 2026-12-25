@@ -406,6 +406,8 @@ export default function RideSelectionScreen() {
 
   const handleBookRide = async () => {
     if (scheduledAt) {
+      // The rider's own price, as on a ride for now (25 Dec 2026): drivers see it in their feed and bid.
+      const priceNgn = priceCommitRef.current?.() ?? effectiveOfferNgn;
       setIsSubmitting(true);
       try {
         if (!isBackendConfigured() || !isReady || !user) {
@@ -445,6 +447,7 @@ export default function RideSelectionScreen() {
           destination,
           stops,
           ...(tripDetailsSent ? { tripDetails: tripDetailsSent } : {}),
+          riderOfferNgn: priceNgn,
         });
 
         router.replace({
@@ -592,18 +595,24 @@ export default function RideSelectionScreen() {
 
         {scheduledAt ? (
           <>
-            <RCard style={styles.estimateCard}>
-              <RText variant="small" color={colors.muted}>
-                {isFareResolving ? "Getting the price for this route" : "Suggested price"}
-              </RText>
-              {isPriceLoading ? (
-                <PriceShimmer onInk={false} />
-              ) : (
-                <RText variant="figure" color={colors.orangeText} style={styles.estimateFigure}>
-                  {naira(suggestedNgn)}
-                </RText>
-              )}
-            </RCard>
+            <PriceCard
+              amountNgn={effectiveOfferNgn}
+              label="Your offer"
+              loading={isPriceLoading}
+              minNgn={minOfferNgn}
+              onChange={setOfferNgn}
+              commitRef={priceCommitRef}
+              onTypedAmount={setTypedOfferNgn}
+              sideLabel="Suggested price"
+              note={
+                isPriceLoading
+                  ? "Getting the price for this route."
+                  : effectiveOfferNgn <= minOfferNgn
+                    ? "This is the minimum offer for this trip."
+                    : `Minimum offer: ${naira(minOfferNgn)}`
+              }
+              sideValue={naira(suggestedNgn)}
+            />
 
             <RCard style={styles.infoCard}>
               <Ionicons color={colors.ink} name="calendar-outline" size={24} />
@@ -669,7 +678,7 @@ export default function RideSelectionScreen() {
           loading={isSubmitting}
           onPress={() => void handleBookRide()}
           title={
-            isPriceLoading ? "Getting your price…" : scheduledAt ? "Schedule ride" : `Find drivers at ${naira(typedOfferNgn ?? effectiveOfferNgn)}`
+            isPriceLoading ? "Getting your price…" : scheduledAt ? `Schedule at ${naira(typedOfferNgn ?? effectiveOfferNgn)}` : `Find drivers at ${naira(typedOfferNgn ?? effectiveOfferNgn)}`
           }
         />
       </View>
@@ -708,18 +717,6 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
   routeEdit: { alignSelf: "center" },
   routeRowPressed: { opacity: 0.55 },
-
-  estimateCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    padding: 18,
-    backgroundColor: colors.cream,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  estimateFigure: { fontSize: 30, lineHeight: 33 },
 
   whenRow: { flexDirection: "row", gap: 10 },
   when: {
