@@ -2419,6 +2419,21 @@ export async function getDriverScheduledRequests(input: {
   });
 }
 
+/**
+ * An offline driver with the app open (25 Dec 2026): keeps where they are (for the admin map, never matching) and
+ * answers with the requests they may look at, each viewOnly. An older server answers 404.
+ */
+export async function postDriverOfflineRequests(input: {
+  accessToken: string;
+  lat: number;
+  lng: number;
+}): Promise<{ items: unknown[] }> {
+  return postJson<{ items: unknown[] }>("/drivers/me/offline-requests", { lat: input.lat, lng: input.lng }, {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load requests.",
+  });
+}
+
 export interface DriverBidsResponse {
   items: DriverBidRecord[];
   nextCursor: string | null;

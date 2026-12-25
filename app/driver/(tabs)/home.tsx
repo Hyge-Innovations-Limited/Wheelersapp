@@ -13,12 +13,14 @@ import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { checkPapersGate, PAPERS_GATE_BODY, PAPERS_GATE_TITLE } from '@/lib/papers-gate';
 import { getDriverPapers, getDriverStats, getDriverEarnings, type DriverStatsResponse } from '@/lib/api';
 import { DriverRequestFeed } from '@/components/driver-request-feed';
+import { DriverOfflineRequests } from '@/components/driver-offline-requests';
 import { DriverBookedRides } from '@/components/driver-booked-rides';
 import { driverOwed } from '@/lib/cash';
 import { TopUpSheet } from '@/components/TopUpSheet';
 import { useDriverSession } from '@/lib/driver-session';
 import { ringDeadlineMs } from '@/lib/driver-session-reducer';
 import { useAppLocation } from '@/lib/location';
+import { useOfflineRequests } from '@/lib/offline-requests';
 import { useAppNotifications } from '@/lib/notifications';
 import { useResponsive } from '@/lib/responsive';
 import { offerRideOverlayOnce } from '@/lib/ride-overlay';
@@ -188,6 +190,12 @@ export default function DriverHomeScreen() {
   }, [currentLocation]);
 
   const isOnline = session.status !== 'offline';
+  // Offline with the app open: the requests to look at, and where the driver is kept for the admin map (25 Dec 2026).
+  const offlineOffers = useOfflineRequests({
+    enabled: !isOnline && !session.currentRide,
+    coords: currentLocation ? { lat: currentLocation.lat, lng: currentLocation.lng } : null,
+    getAccessToken,
+  });
   // Owes Wheelers past the cash limit (fees of cash trips): no new requests until a deposit.
   const { overview: walletOverview } = useWalletOverview();
   const owed = driverOwed(walletOverview);
@@ -430,6 +438,26 @@ export default function DriverHomeScreen() {
             </Pressable>
           </View>
           <DriverRequestFeed />
+        </View>
+      ) : null}
+
+      {/* Offline: the requests out there, to look at only; a tap goes online (25 Dec 2026). */}
+      {!isOnline && !currentRide && offlineOffers.length > 0 ? (
+        <View
+          style={[
+            styles.requestsOverlay,
+            {
+              top: insets.top + responsive.scale(56),
+              left: responsive.gutter,
+              right: responsive.gutter,
+            },
+          ]}>
+          <View style={styles.feedHeader}>
+            <AppText variant="caption" color={theme.colors.muted}>
+              {`${offlineOffers.length} on the table · Go online to bid`}
+            </AppText>
+          </View>
+          <DriverOfflineRequests offers={offlineOffers} onGoOnline={() => void handleToggleOnline()} />
         </View>
       ) : null}
 
