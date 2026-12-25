@@ -46,6 +46,9 @@ const updates = {
   reloadAsync: async () => {
     calls.push('reload');
   },
+  // The phone's own updater state (set per test below); present from the start so the bundle's import sees it.
+  latestContext: undefined,
+  addUpdatesStateChangeListener: undefined,
 };
 globalThis.__updates = updates;
 const ota = createRequire(import.meta.url)(outfile);
@@ -118,4 +121,87 @@ test('busy probes: any registered probe that says busy (or throws) holds the upd
 test('only home screens count as quiet', () => {
   for (const path of ['/rider', '/driver/home', '/driver/feed', '/rider/profile']) assert.ok(ota.QUIET_PATHS.has(path), path);
   for (const path of ['/rider/active-trip', '/driver/incoming-request', '/rider-add-money', '/rider-chat', '/matching']) assert.ok(!ota.QUIET_PATHS.has(path), path);
+});
+
+// A cold launch: the phone downloads by itself and holds any check of ours until it is done (Timi, 25 Dec 2026: no
+// Updating screen after an OTA). The screen follows the phone's own download.
+const native = { listeners: new Set() };
+const emit = (context) => {
+  updates.latestContext = context;
+  for (const l of [...native.listeners]) l({ context });
+};
+const withNative = (context) => {
+  native.listeners.clear();
+  updates.latestContext = context;
+  updates.addUpdatesStateChangeListener = (l) => {
+    native.listeners.add(l);
+    return { remove: () => native.listeners.delete(l) };
+  };
+};
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const { followStartup } = ota.__otaForTests;
+
+test('cold launch: the screen is up while the phone downloads, then the app restarts into it', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: true, isChecking: true });
+  const done = followStartup(() => true, 1000);
+  await tick();
+  assert.equal(phase(), 'idle', 'not while only checking');
+  emit({ isStartupProcedureRunning: true, isDownloading: true, isUpdateAvailable: true });
+  assert.equal(phase(), 'updating');
+  emit({ isStartupProcedureRunning: true, isUpdatePending: true, isUpdateAvailable: true });
+  await done;
+  await tick();
+  assert.deepEqual(calls, ['reload']);
+  assert.equal(native.listeners.size, 0);
+});
+
+test('cold launch, nothing new: nothing shows, and no second check is queued behind it', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: true, isChecking: true });
+  const done = followStartup(() => true, 1000);
+  emit({ isStartupProcedureRunning: false });
+  await done;
+  assert.equal(phase(), 'idle');
+  assert.deepEqual(calls, []);
+});
+
+test('cold launch while busy: downloaded quietly, Restart to update in Settings', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: true, isDownloading: true, isUpdateAvailable: true });
+  const done = followStartup(() => false, 1000);
+  assert.equal(phase(), 'idle');
+  emit({ isStartupProcedureRunning: false, isUpdatePending: true });
+  await done;
+  assert.equal(phase(), 'ready');
+  assert.deepEqual(calls, []);
+});
+
+test('cold launch, slow download: the screen goes at the limit and Settings gets it when done', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: true, isDownloading: true });
+  const done = followStartup(() => true, 20);
+  assert.equal(phase(), 'updating');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(phase(), 'idle');
+  emit({ isStartupProcedureRunning: false, isUpdatePending: true });
+  await done;
+  assert.equal(phase(), 'ready');
+  assert.deepEqual(calls, []);
+});
+
+test('cold launch, already downloaded as the app opened: restarts into it when quiet', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: false, isUpdatePending: true });
+  await followStartup(() => true, 1000);
+  assert.deepEqual(calls, ['reload']);
+});
+
+test('cold launch, phone not downloading: the usual check', async () => {
+  fresh();
+  withNative({ isStartupProcedureRunning: false });
+  await followStartup(() => true, 1000);
+  assert.deepEqual(calls, ['fetch', 'reload']);
+  updates.latestContext = undefined;
+  updates.addUpdatesStateChangeListener = undefined;
 });

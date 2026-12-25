@@ -145,6 +145,99 @@ async function checkAndInstall(mayInstall: () => boolean): Promise<void> {
   }
 }
 
+/** What the phone's own updater is doing (expo-updates' native state). Undefined in a build or test without it. */
+type NativeState = {
+  isStartupProcedureRunning?: boolean;
+  isDownloading?: boolean;
+  isUpdateAvailable?: boolean;
+  isUpdatePending?: boolean;
+};
+const nativeState = (): NativeState | undefined => (Updates as unknown as { latestContext?: NativeState }).latestContext;
+const listenNative = (listener: (state: NativeState) => void): (() => void) | null => {
+  const add = (Updates as unknown as { addUpdatesStateChangeListener?: (l: (e: { context: NativeState }) => void) => { remove(): void } })
+    .addUpdatesStateChangeListener;
+  if (typeof add !== 'function') return null;
+  const sub = add((event) => listener(event.context ?? {}));
+  return () => sub.remove();
+};
+
+/**
+ * A cold launch. The phone checks and downloads by itself as the app opens (checkAutomatically ON_LOAD, fixed in the
+ * store build), and holds every other request until it is done: a check of our own would wait behind the whole
+ * download. So the Updating screen follows that download (Timi, 25 Dec 2026: opened the app after an OTA and no screen
+ * showed): up while it downloads, then the restart; past the limit the screen goes and the update waits in Settings.
+ * When the phone is not downloading at launch (nothing new, or already done), the usual check.
+ */
+async function followStartup(mayInstall: () => boolean, limitMs: number = FETCH_LIMIT_MS): Promise<void> {
+  const start = nativeState();
+  if (!start || (!start.isStartupProcedureRunning && !start.isDownloading)) {
+    if (start?.isUpdatePending) {
+      if (mayInstall()) await restartToUpdate();
+      else setPhase('ready');
+      return;
+    }
+    await checkAndInstall(mayInstall);
+    return;
+  }
+  if (working) return;
+  working = true;
+  await new Promise<void>((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop: (() => void) | null = null;
+    let finished = false;
+    let first = true;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      stop?.();
+      working = false;
+      resolve();
+    };
+    const step = (state: NativeState) => {
+      if (finished) return;
+      const atLaunch = first;
+      first = false;
+      if (state.isUpdatePending) {
+        // Installed if the screen was up, or if it was already downloaded as the app opened; busy, it waits in Settings.
+        const wasCovering = covering;
+        covering = false;
+        finish();
+        if ((wasCovering || atLaunch) && mayInstall()) void restartToUpdate();
+        else setPhase('ready');
+        return;
+      }
+      if ((state.isDownloading || state.isUpdateAvailable) && phase === 'idle' && timer === undefined && mayInstall()) {
+        covering = true;
+        setPhase('updating');
+        // A slow network never holds the app: the screen goes, the download goes on, Settings gets it when done.
+        timer = setTimeout(() => {
+          if (covering) {
+            covering = false;
+            setPhase('idle');
+          }
+        }, limitMs);
+      }
+      if (!state.isStartupProcedureRunning && !state.isDownloading) {
+        // Nothing new, or the download failed: the screen goes.
+        if (covering) {
+          covering = false;
+          setPhase('idle');
+        }
+        finish();
+      }
+    };
+    stop = listenNative(step);
+    if (!stop) {
+      working = false;
+      resolve();
+      void checkAndInstall(mayInstall);
+      return;
+    }
+    step(start);
+  });
+}
+
 /** Settings' "Restart to update": asks first, as it closes whatever is open. */
 export function askRestartToUpdate(): void {
   Alert.alert('Restart to update?', 'Wheelers closes and opens again with the update.', [
@@ -169,7 +262,7 @@ export function useOtaUpdates(): void {
   useEffect(() => {
     if (__DEV__ || !Updates.isEnabled) return;
     const quiet = () => QUIET_PATHS.has(pathRef.current) && !anyBusy();
-    void checkAndInstall(quiet);
+    void followStartup(quiet);
     let leftAt: number | null = null;
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
       if (state === 'background') {
@@ -188,6 +281,7 @@ export function useOtaUpdates(): void {
 /** For tests only: the install flow with its state reset. */
 export const __otaForTests = {
   checkAndInstall,
+  followStartup,
   reset(): void {
     phase = 'idle';
     working = false;
