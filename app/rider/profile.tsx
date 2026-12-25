@@ -8,6 +8,7 @@ import { RAvatar, RIconDot, RLink, RRow, RScreen, RText, rider } from "@/compone
 import { money } from "@/components/rider/wallet-format";
 import { offersBothSides, publicEntryRoute, switchAppSide } from "@/lib/app-variant";
 import { useAuth } from "@/lib/auth";
+import { askRestartToUpdate, useOtaPhase } from "@/lib/ota-updates";
 import { clearLogoutPending, clearStoredAuthState, markLogoutPending } from "@/lib/auth-state";
 import { openPrivacy, openTerms } from "@/lib/legal-links";
 import { useRiderProfile } from "@/lib/rider-profile";
@@ -129,6 +130,7 @@ function buildProfile(input?: {
 /** The "You" tab: who is signed in, and everything that is not a ride or the wallet. */
 export default function RiderYouScreen() {
   const router = useRouter();
+  const otaPhase = useOtaPhase();
   const { logout } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
@@ -285,13 +287,22 @@ export default function RiderYouScreen() {
         {ROWS.map((row, index) => (
           <RRow
             key={row.title}
-            last={index === ROWS.length - 1}
+            last={index === ROWS.length - 1 && otaPhase !== "ready"}
             left={<RIconDot name={row.icon} />}
             onPress={() => router.push(row.href)}
             subtitle={row.subtitle}
             title={row.title}
           />
         ))}
+        {otaPhase === "ready" ? (
+          <RRow
+            last
+            left={<RIconDot name="refresh-outline" tone="tint" />}
+            onPress={askRestartToUpdate}
+            subtitle="An update is ready"
+            title="Restart to update"
+          />
+        ) : null}
       </View>
 
       {offersBothSides ? (

@@ -66,6 +66,7 @@ function takeGroupNote(id: string): boolean {
 }
 import { parseRiderGroupTrip, type RiderGroupTrip } from '@/lib/rider-group-trip';
 import { createReconnectBackoff } from '@/lib/reconnect-backoff';
+import { setOtaBusyProbe } from '@/lib/ota-updates';
 import { applySearchStatus, parseSearchSituation, type SearchEnded, type SearchSituation } from '@/lib/ride-search-status';
 import {
   ROUTE_NOT_PRICED,
@@ -531,6 +532,15 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     currentLocationRef.current = currentLocation;
   }, [currentLocation]);
+
+  // An update never restarts the app over a ride the rider is in (lib/ota-updates.ts).
+  useEffect(() => {
+    setOtaBusyProbe('ride', () => {
+      const ride = currentRideRef.current;
+      return !!ride && !isTerminalRideStatus(ride.status);
+    });
+    return () => setOtaBusyProbe('ride', null);
+  }, []);
 
   const restoreActiveRideRef = useRef<(options?: { confirmCheck?: boolean }) => Promise<void>>(async () => undefined);
   const refreshOffersRef = useRef<() => Promise<void>>(async () => undefined);

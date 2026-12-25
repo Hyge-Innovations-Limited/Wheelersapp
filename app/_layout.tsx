@@ -34,6 +34,7 @@ import { Text, TextInput } from "react-native";
 import { AppLockOverlay, AppLockProvider } from "@/lib/app-lock";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { LaunchSplash } from "@/components/launch-splash";
+import { OtaUpdatingOverlay } from "@/components/ota-updating";
 import { SessionKeeper } from "@/components/session-keeper";
 import { WarmCopies } from "@/components/warm-copies";
 import { launchArrived } from "@/lib/launch-splash";
@@ -106,6 +107,8 @@ export default function RootLayout() {
         </AuthProvider>
       </ThemeProvider>
       <LaunchSplash />
+      {/* Over everything, the splash too: an update installing (lib/ota-updates.ts). */}
+      <OtaUpdatingOverlay />
     </GestureHandlerRootView>
   );
 }

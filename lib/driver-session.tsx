@@ -66,6 +66,7 @@ import { emitKycRequired, knownDriverKyc } from '@/lib/driver-kyc';
 import { toUserMessage } from '@/lib/error-messages';
 import { driverOwed } from '@/lib/cash';
 import { askTopUp, DRIVER_OWES_CODE, TOP_UP_MESSAGE, TopUpNeeded } from '@/lib/top-up-gate';
+import { setOtaBusyProbe } from '@/lib/ota-updates';
 import { useWalletOverview } from '@/lib/wallet-overview';
 import {
   hideRideBubble,
@@ -286,6 +287,17 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  // An update never restarts the app over a trip or a bid waiting on a rider (lib/ota-updates.ts).
+  // A bid for later waits hours, so it does not hold an update back.
+  useEffect(() => {
+    setOtaBusyProbe('driver', () => {
+      const now = sessionRef.current;
+      if (now.currentRide) return true;
+      return Object.values(now.pendingBids).some((bid) => !bid.outcome && !bid.offer.scheduled);
+    });
+    return () => setOtaBusyProbe('driver', null);
+  }, []);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {

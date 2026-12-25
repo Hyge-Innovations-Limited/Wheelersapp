@@ -14,6 +14,7 @@ import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { deleteAccount } from '@/lib/api';
 import { isMockLocationAvailable, nextMockLocationPreset } from '@/lib/dev-mock-location';
 import { useDriverSession } from '@/lib/driver-session';
+import { askRestartToUpdate, useOtaPhase } from '@/lib/ota-updates';
 import { useAppLocation } from '@/lib/location';
 import { useResponsive } from '@/lib/responsive';
 import { useAppTheme } from '@/lib/theme-context';
@@ -177,6 +178,7 @@ function TripRecordingSetting({
 
 export default function DriverSettingsScreen() {
   const router = useRouter();
+  const otaPhase = useOtaPhase();
   const { mockLocation, setMockLocation } = useAppLocation();
   const { getAccessToken, logout } = useAuth();
   const { isDark, toggleTheme } = useAppTheme();
@@ -655,6 +657,20 @@ export default function DriverSettingsScreen() {
             </View>
             <AppText variant="mono" color={theme.colors.muted} numberOfLines={1}>{APP_VERSION}</AppText>
           </View>
+          {otaPhase === 'ready' ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={askRestartToUpdate}
+              style={({ pressed }) => [styles.menuItem, menuItemStyle, pressed && { backgroundColor: pressedBg }]}>
+              <View style={[styles.menuIcon, menuIconStyle, { backgroundColor: theme.colors.orangeLight }]}>
+                <MaterialIcons name="system-update" size={glyphSize} color={theme.colors.orange} />
+              </View>
+              <View style={styles.menuInfo}>
+                <AppText variant="bodyMedium" numberOfLines={1}>Restart to update</AppText>
+                <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>An update is ready</AppText>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
