@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { Alert, AppState, type AppStateStatus } from 'react-native';
+import { Alert, AppState, Image, Platform, type AppStateStatus } from 'react-native';
 import { usePathname } from 'expo-router';
 import * as Updates from 'expo-updates';
 
@@ -86,13 +86,40 @@ const timeUp = <T>(work: Promise<T>, ms: number): Promise<T | 'time_up'> => {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 };
 
+/**
+ * What shows while the app restarts into the update: the splash's orange and W, never expo-updates' own white screen
+ * (Timi, 26 Dec 2026: "it just white and disappear").
+ */
+function reloadScreen(): Record<string, unknown> {
+  // As the phone's own splash has it: the W and the line under it on iPhone (300 pt), the W on Android (120 pt).
+  const ios = Platform.OS === 'ios';
+  const size = ios ? 300 : 120;
+  let url: string | undefined;
+  try {
+    url = Image.resolveAssetSource(ios ? require('../assets/images/splash-ios-tagline.png') : require('../assets/images/splash-logo.png'))?.uri;
+  } catch {
+    url = undefined;
+  }
+  return {
+    backgroundColor: '#FF7700',
+    ...(url ? { image: { url, width: size, height: size, scale: 1 }, imageResizeMode: 'contain' } : {}),
+    // A picture that cannot be read falls back to a spinner on the orange.
+    spinner: { enabled: !url, color: '#FFF8EC', size: 'small' },
+    fade: true,
+  };
+}
+
 /** Restart into the downloaded update (Settings: Restart to update). */
 export async function restartToUpdate(): Promise<void> {
   setPhase('updating');
   try {
-    await Updates.reloadAsync();
+    await Updates.reloadAsync({ reloadScreenOptions: reloadScreen() } as Parameters<typeof Updates.reloadAsync>[0]);
   } catch {
-    setPhase('ready');
+    try {
+      await Updates.reloadAsync();
+    } catch {
+      setPhase('ready');
+    }
   }
 }
 

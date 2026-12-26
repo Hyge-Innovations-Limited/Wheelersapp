@@ -20,14 +20,14 @@ const stub = (name, body) => {
 };
 const stubs = {
   react: stub('react', 'module.exports = { useEffect() {}, useRef: (v) => ({ current: v }), useSyncExternalStore: (_s, get) => get() };'),
-  'react-native': stub('rn', 'module.exports = { Alert: { alert() {} }, AppState: { addEventListener: () => ({ remove() {} }) } };'),
+  'react-native': stub('rn', "module.exports = { Alert: { alert() {} }, AppState: { addEventListener: () => ({ remove() {} }) }, Image: { resolveAssetSource: () => ({ uri: 'file:///updates/splash-logo.png' }) }, Platform: { OS: 'android' } };"),
   'expo-router': stub('router', "module.exports = { usePathname: () => '/' };"),
   'expo-updates': stub('updates', 'module.exports = globalThis.__updates;'),
 };
 const outfile = join(dir, 'ota.cjs');
 execFileSync(
   'npx',
-  ['esbuild', join(projectRoot, 'lib/ota-updates.ts'), '--bundle', '--platform=node', '--format=cjs', ...Object.entries(stubs).map(([k, v]) => `--alias:${k}=${v}`), `--outfile=${outfile}`],
+  ['esbuild', join(projectRoot, 'lib/ota-updates.ts'), '--bundle', '--platform=node', '--format=cjs', ...Object.entries(stubs).map(([k, v]) => `--alias:${k}=${v}`), '--loader:.png=empty', `--outfile=${outfile}`],
   { cwd: projectRoot, stdio: 'pipe' },
 );
 
@@ -43,8 +43,9 @@ const updates = {
     if (updates.fetchFails) throw new Error('offline');
     return { isNew: updates.isNew };
   },
-  reloadAsync: async () => {
+  reloadAsync: async (options) => {
     calls.push('reload');
+    updates.lastReload = options;
   },
   // The phone's own updater state (set per test below); present from the start so the bundle's import sees it.
   latestContext: undefined,
@@ -204,4 +205,26 @@ test('cold launch, phone not downloading: the usual check', async () => {
   assert.deepEqual(calls, ['fetch', 'reload']);
   updates.latestContext = undefined;
   updates.addUpdatesStateChangeListener = undefined;
+});
+
+test('the restart shows the splash orange and the W, never the white default', async () => {
+  fresh();
+  await checkAndInstall(() => true);
+  const screen = updates.lastReload?.reloadScreenOptions;
+  assert.equal(screen.backgroundColor, '#FF7700');
+  assert.deepEqual(screen.image, { url: 'file:///updates/splash-logo.png', width: 120, height: 120, scale: 1 }, 'Android: the W, as its splash');
+  assert.equal(screen.spinner.enabled, false);
+  assert.equal(screen.fade, true);
+});
+
+test('a phone whose restart refuses the screen options still restarts', async () => {
+  fresh();
+  const plain = updates.reloadAsync;
+  updates.reloadAsync = async (options) => {
+    if (options) throw new Error('older native');
+    calls.push('reload');
+  };
+  await checkAndInstall(() => true);
+  assert.deepEqual(calls, ['fetch', 'reload']);
+  updates.reloadAsync = plain;
 });
