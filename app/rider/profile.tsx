@@ -48,12 +48,15 @@ const ROWS: { title: string; subtitle: string; icon: IconName; href: Href }[] = 
   //   icon: "bus-outline",
   //   href: "/rider/interstate",
   // },
-  {
-    title: "Group ride",
-    subtitle: "Coming soon",
-    icon: "people-outline",
-    href: "/group-ride",
-  },
+  // Group rides are switched off (Timi, 26 Dec 2026: "hide the group ride
+  // button in the app too"; the server's GROUP_RIDE_LIVE). The screens stay in
+  // the code (app/group-ride*); bring this row back to bring them back.
+  // {
+  //   title: "Group ride",
+  //   subtitle: "Coming soon",
+  //   icon: "people-outline",
+  //   href: "/group-ride",
+  // },
   {
     title: "Invite friends",
     subtitle: "Share your code and see who joined",
