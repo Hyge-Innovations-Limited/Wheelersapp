@@ -378,3 +378,13 @@ test('waiting price pushes open the trip: Active for the driver, the trip screen
     assert.deepEqual(run({ type, rideId: 'r1' }, false).nav, ['/rider/active-trip'], type);
   }
 });
+
+test("Mr James's messages open the screen their button means", () => {
+  assert.deepEqual(run({ type: 'lifecycle', key: 'd_away_3d', open: 'driver_home' }, true).nav, ['/driver/(tabs)/home']);
+  assert.deepEqual(run({ type: 'lifecycle', key: 'd_first_trip', open: 'driver_earnings' }, true).nav, ['/driver/earnings']);
+  assert.deepEqual(run({ type: 'lifecycle', key: 'r_welcome', open: 'rider_home' }, false).nav, ['/rider']);
+  assert.deepEqual(run({ type: 'lifecycle', key: 'r_regular', open: 'rider_schedule' }, false).nav, ['/schedule-ride']);
+  // Unknown or missing: Home.
+  assert.deepEqual(run({ type: 'lifecycle' }, true).nav, ['/driver/(tabs)/home']);
+  assert.deepEqual(run({ type: 'lifecycle', open: 'nope' }, false).nav, ['/rider']);
+});

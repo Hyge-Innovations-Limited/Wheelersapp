@@ -182,6 +182,16 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
     navigate('/driver/onboarding/pending');
     return;
   }
+  // Mr James's messages (26 Dec 2026): approved but not online, back after a few days, first ride done… Each says
+  // which screen its button means (`open`); drivers: Home (Go online) or Earnings, riders: Home, Schedule or the search.
+  if (data?.type === 'lifecycle') {
+    const open = typeof data.open === 'string' ? data.open : '';
+    if (isDriverApp) navigate(open === 'driver_earnings' ? '/driver/earnings' : '/driver/(tabs)/home');
+    else if (open === 'rider_schedule') navigate('/schedule-ride');
+    else if (open === 'rider_ride') void routeRiderRide('ride:offer', undefined, navigate);
+    else navigate('/rider');
+    return;
+  }
   // A ride for later booked ahead (23 Dec 2026): booked, a reminder, or cancelled. Before it goes live: where
   // it waits (the driver's Home card, the rider's Upcoming); once live (a reminder says so): the trip.
   if (typeof data?.type === 'string' && SCHEDULED_BOOKED_PUSH_TYPES.includes(data.type)) {
