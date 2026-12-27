@@ -2,7 +2,8 @@ import { Href, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import * as Location from 'expo-location';
 import MapView, { Circle, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -56,8 +57,9 @@ export default function DriverHomeScreen() {
   // even after the offer card expires, so leaving the request screen never
   // means losing sight of what's pending.
   const pendingBids = Object.values(session.pendingBids ?? {});
-  const { permissionState, requestLocationAccess, requestBackgroundLocationAccess, currentLocation } =
+  const { permissionState, requestLocationAccess, requestBackgroundLocationAccess, currentLocation, locateNow } =
     useAppLocation();
+  const [locating, setLocating] = useState(false);
 
   const { permissionGranted, requestNotificationAccess } = useAppNotifications();
   const insets = useSafeAreaInsets();
@@ -256,6 +258,31 @@ export default function DriverHomeScreen() {
   const driverLat = currentLocation?.lat ?? LAGOS_REGION.latitude;
   const driverLng = currentLocation?.lng ?? LAGOS_REGION.longitude;
 
+  const showNoLocation = (why: 'denied' | 'off' | 'timeout' | 'error') => {
+    if (why === 'denied') {
+      Alert.alert('Allow location', 'Wheelers needs your location to send you ride requests.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open settings', onPress: () => void Linking.openSettings() },
+      ]);
+    } else if (why === 'off') {
+      Alert.alert("Your location is off", 'Turn it on to go online.', [
+        { text: 'Not now', style: 'cancel' },
+        {
+          text: 'Turn on',
+          onPress: () => {
+            if (Platform.OS === 'android' && typeof Location.enableNetworkProviderAsync === 'function') {
+              void Location.enableNetworkProviderAsync().catch(() => Linking.openSettings());
+            } else {
+              void Linking.openSettings();
+            }
+          },
+        },
+      ]);
+    } else {
+      Alert.alert("Can't find you yet", 'Wait a few seconds, then tap Go Online again.');
+    }
+  };
+
   const togglingRef = useRef(false);
   const handleToggleOnline = async () => {
     if (togglingRef.current) return;
@@ -287,9 +314,16 @@ export default function DriverHomeScreen() {
         // Asked once, ever; after that it lives in Settings.
         setTimeout(() => void nearbyAlerts.offerOnce(), 900);
       } else {
-        if (!currentLocation) {
-          Alert.alert('Location unavailable', 'We need your location to go online. Please enable location services.');
-          return;
+        // No spot yet: ask the phone now, and if it still has none, say why.
+        let spot = currentLocation ? { lat: currentLocation.lat, lng: currentLocation.lng } : null;
+        if (!spot) {
+          setLocating(true);
+          const read = await locateNow().finally(() => setLocating(false));
+          if ('none' in read) {
+            showNoLocation(read.none);
+            return;
+          }
+          spot = read.fix;
         }
         const gate = await checkPapersGate({
           getToken: () => getAccessTokenWithRetry(getAccessToken),
@@ -309,7 +343,7 @@ export default function DriverHomeScreen() {
         // for "Allow all the time" before the driver starts receiving requests.
         // Going online still works in the foreground if they decline.
         await requestBackgroundLocationAccess();
-        await goOnline(currentLocation.lat, currentLocation.lng);
+        await goOnline(spot.lat, spot.lng);
       }
     } catch (err) {
       Alert.alert('Error', toUserMessage(err, 'Could not update status. Please try again.'));
@@ -538,7 +572,7 @@ export default function DriverHomeScreen() {
             color={isOnline ? theme.colors.orange : theme.colors.black}
             numberOfLines={1}
             style={styles.toggleText}>
-            {isOnline ? 'Go Offline' : 'Go Online'}
+            {isOnline ? 'Go Offline' : locating ? 'Finding you…' : 'Go Online'}
           </AppText>
         </Pressable>
 

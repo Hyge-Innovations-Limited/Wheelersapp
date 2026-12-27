@@ -43,12 +43,12 @@ const stubs = {
       getForegroundPermissionsAsync: async () => ({ granted: true, canAskAgain: true }),
       getBackgroundPermissionsAsync: async () => ({ granted: false, canAskAgain: false }),
       getLastKnownPositionAsync: async () => null,
-      getCurrentPositionAsync: async () => ({ coords: p.first }),
+      getCurrentPositionAsync: () => (p.first ? Promise.resolve({ coords: p.first }) : new Promise(() => {})),
       watchPositionAsync: async (_o, cb) => { p.watch = cb; return { remove() {} }; },
       reverseGeocodeAsync: async (spot) => { p.phoneAsked.push(spot); return [{ street: 'Ebun Street', district: 'Lagos Mainland', city: 'Lagos' }]; },
     };`,
   '@/lib/dev-mock-location': `module.exports = { isMockLocationAvailable: () => false, loadMockLocationPreset: async () => null, saveMockLocationPreset: async () => {}, devFallbackFor: () => null };`,
-  '@/lib/arrival-check': `module.exports = { readArrivalFix: async () => null };`,
+  '@/lib/arrival-check': `module.exports = { readArrivalFix: async () => null, within: (work, fallback, ms) => Promise.race([work, new Promise((r) => setTimeout(() => r(fallback), ms))]) };`,
   '@/components/BackgroundLocationDisclosure': `module.exports = { BackgroundLocationDisclosure: () => null };`,
   '@/lib/google-places': `const p = globalThis.__phone; module.exports = {
       isPlusCode: () => false,
@@ -141,4 +141,14 @@ test('when our server cannot name it, the phone\'s name stays', async () => {
   phone.oursAsked[0].resolve(null);
   await settle();
   assert.match(shown().address, /Ebun Street/);
+});
+
+// A driver's phone with location on whose one-off read never answers (Timi, 27 Dec 2026: "Location unavailable" on
+// Go Online): the watch must still start, so the first fix it sends is the driver's spot.
+test('a one-off read that never answers does not stop the watch: its first fix is the spot', async () => {
+  const { phone, shown } = await mount(null);
+  assert.equal(typeof phone.watch, 'function', 'the watch started without waiting on the read');
+  phone.watch({ coords: RAZAK });
+  await settle();
+  assert.equal(shown().lat, RAZAK.latitude);
 });

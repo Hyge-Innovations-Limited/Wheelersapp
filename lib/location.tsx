@@ -63,6 +63,8 @@ type LocationContextValue = {
   requestLocationAccess: (options?: { force?: boolean }) => Promise<void>;
   requestBackgroundLocationAccess: (options?: RequestBackgroundOptions) => Promise<void>;
   refreshLocation: () => Promise<void>;
+  /** Where the phone is right now, for Go Online: a recent last-known spot, else a fresh one (up to 12 s), else why not. */
+  locateNow: () => Promise<GoOnlineRead>;
   /** Dev builds only: the Lagos preset overriding the real GPS, if any. */
   mockLocation: MockLocationPreset | null;
   setMockLocation: (preset: MockLocationPreset | null) => Promise<void>;
@@ -76,11 +78,20 @@ const defaultValue: LocationContextValue = {
   requestLocationAccess: async () => undefined,
   requestBackgroundLocationAccess: async () => undefined,
   refreshLocation: async () => undefined,
+  locateNow: async () => ({ none: "error" }),
   mockLocation: null,
   setMockLocation: async () => undefined,
 };
 
 const LocationContext = createContext<LocationContextValue>(defaultValue);
+
+/** A spot to go online from, or why there is none (no permission, location off, no fix yet). */
+export type GoOnlineRead = { fix: { lat: number; lng: number } } | { none: "denied" | "off" | "timeout" | "error" };
+
+/** How long one fresh read may take before we stop waiting on it (some Android phones never answer indoors). */
+const FRESH_READ_LIMIT_MS = 12_000;
+/** A last-known spot this recent is good enough to go online from: the watch corrects it within seconds. */
+const GO_ONLINE_LAST_MAX_AGE_MS = 10 * 60_000;
 
 function formatAddress(parts: Location.LocationGeocodedAddress[]): string | null {
   const first = parts[0];
@@ -393,9 +404,16 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       const last = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 100 }).catch(() => null);
       if (last) await updateCurrentLocation(last.coords.latitude, last.coords.longitude, null, last.coords.accuracy ?? null);
       // Then the exact spot, the best fix the phone can give: this is what a pickup is set from.
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Highest,
-      });
+      // Time-limited: on some Android phones this never answers indoors, and nothing after it would run.
+      const position = await within(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest }),
+        null,
+        FRESH_READ_LIMIT_MS,
+      );
+      if (!position) {
+        if (!last) setError("Could not read your current location.");
+        return;
+      }
       await updateCurrentLocation(
         position.coords.latitude,
         position.coords.longitude,
@@ -450,7 +468,8 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
       setPermissionState("granted");
       setError(null);
-      await refreshLocation();
+      // Watch at once; the first read runs alongside, so a slow GPS never stops the watch from starting.
+      void refreshLocation();
       await startWatchingLocation();
     } catch (locationError) {
       setPermissionState("denied");
@@ -539,7 +558,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           setError(null);
         }
 
-        await refreshLocation();
+        void refreshLocation();
 
         const background = await Location.getBackgroundPermissionsAsync();
         if (!cancelled) {
@@ -585,12 +604,33 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       void (async () => {
         const foreground = await Location.getForegroundPermissionsAsync().catch(() => null);
         if (!foreground?.granted) return;
-        await refreshLocation();
+        void refreshLocation();
         await startWatchingLocation().catch(() => undefined);
       })();
     });
     return () => subscription.remove();
   }, [refreshLocation, startWatchingLocation]);
+
+  const locateNow = useCallback(async (): Promise<GoOnlineRead> => {
+    const usable = (p: Location.LocationObject | null) =>
+      p && Number.isFinite(p.coords.latitude) && Number.isFinite(p.coords.longitude) ? p : null;
+    try {
+      const permission = await within(Location.getForegroundPermissionsAsync(), null, 2_000);
+      if (permission && !permission.granted) return { none: "denied" };
+      const services = await within(Location.hasServicesEnabledAsync(), true, 2_000);
+      if (!services) return { none: "off" };
+      const position =
+        usable(await within(Location.getLastKnownPositionAsync({ maxAge: GO_ONLINE_LAST_MAX_AGE_MS }).catch(() => null), null, 3_000)) ??
+        usable(await within(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null), null, FRESH_READ_LIMIT_MS));
+      if (!position) return { none: "timeout" };
+      void updateCurrentLocation(position.coords.latitude, position.coords.longitude, null, position.coords.accuracy ?? null);
+      // The watch may never have started (a read that hung before this fix): start it now.
+      if (!subscriptionRef.current) void startWatchingLocation().catch(() => undefined);
+      return { fix: { lat: position.coords.latitude, lng: position.coords.longitude } };
+    } catch {
+      return { none: "error" };
+    }
+  }, [startWatchingLocation, updateCurrentLocation]);
 
   const value = useMemo<LocationContextValue>(
     () => ({
@@ -601,6 +641,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       requestLocationAccess,
       requestBackgroundLocationAccess,
       refreshLocation,
+      locateNow,
       mockLocation,
       setMockLocation,
     }),
@@ -610,6 +651,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       error,
       permissionState,
       refreshLocation,
+      locateNow,
       requestBackgroundLocationAccess,
       requestLocationAccess,
       mockLocation,
