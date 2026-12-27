@@ -182,6 +182,11 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
     navigate('/driver/onboarding/pending');
     return;
   }
+  // Driver campaign (Gen-Z Fest, 27 Dec 2026): open the real quest screen.
+  if (isDriverApp && data?.type === 'campaign') {
+    navigate('/driver/(tabs)/quests');
+    return;
+  }
   // Mr James's messages (26 Dec 2026): approved but not online, back after a few days, first ride done… Each says
   // which screen its button means (`open`); drivers: Home (Go online) or Earnings, riders: Home, Schedule or the search.
   if (data?.type === 'lifecycle') {

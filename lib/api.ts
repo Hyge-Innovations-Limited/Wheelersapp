@@ -1787,6 +1787,85 @@ export interface DriverRideHistoryResponse {
   nextCursor: string | null;
 }
 
+export interface DriverQuestDay {
+  day: string;
+  onlineSeconds: number;
+  qualifyingSeconds: number;
+  qualified: boolean;
+}
+
+export interface DriverQuestCampaignPopup {
+  eyebrow: string;
+  headline: string;
+  body: string;
+  subline: string;
+  rewardText: string;
+  questText: string;
+  ctaLabel: string;
+  dismissLabel: string;
+}
+
+export interface DriverQuest {
+  campaign: {
+    id: string;
+    slug: string;
+    name: string;
+    startsAt: string;
+    endsAt: string;
+    questTitle: string;
+    questDescription: string;
+    rewardAmountNgn: number;
+    requiredHours: number;
+    requiredDays: number;
+    popup: DriverQuestCampaignPopup;
+  };
+  progress: {
+    days: DriverQuestDay[];
+    daysQualified: number;
+    qualified: boolean;
+    totalOnlineSeconds: number;
+    totalQualifyingSeconds: number;
+    requiredHours: number;
+    requiredDays: number;
+    today: string;
+    targetSeconds: number;
+  };
+  reward: {
+    status: "PENDING" | "PAID" | "FAILED" | string;
+    amountNgn: number;
+    paidAt: string | null;
+    qualifiedAt: string | null;
+    error: string | null;
+  };
+  popup: {
+    shouldShow: boolean;
+    dismissedAt: string | null;
+  };
+}
+
+export async function getDriverQuests(input: {
+  accessToken: string;
+}): Promise<{ quests: DriverQuest[] }> {
+  return getJson<{ quests: DriverQuest[] }>("/drivers/me/quests", {
+    accessToken: input.accessToken,
+    fallbackError: "Could not load your quests.",
+  });
+}
+
+export async function dismissCampaignPopup(input: {
+  accessToken: string;
+  slug: string;
+}): Promise<{ dismissed: boolean; dismissedAt: string }> {
+  return postJson<{ dismissed: boolean; dismissedAt: string }>(
+    `/drivers/me/campaigns/${encodeURIComponent(input.slug)}/popup-dismiss`,
+    {},
+    {
+      accessToken: input.accessToken,
+      fallbackError: "Could not save that choice.",
+    },
+  );
+}
+
 export async function getDriverStats(input: {
   accessToken: string;
 }): Promise<DriverStatsResponse> {

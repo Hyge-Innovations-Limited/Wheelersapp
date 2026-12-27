@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { checkPapersGate, PAPERS_GATE_BODY, PAPERS_GATE_TITLE } from '@/lib/papers-gate';
 import { getDriverPapers, getDriverStats, getDriverEarnings, type DriverStatsResponse } from '@/lib/api';
+import { CampaignPromoGate } from '@/components/campaign-promo-gate';
 import { DriverRequestFeed } from '@/components/driver-request-feed';
 import { DriverOfflineRequests } from '@/components/driver-offline-requests';
 import { DriverBookedRides } from '@/components/driver-booked-rides';
@@ -560,6 +561,8 @@ export default function DriverHomeScreen() {
       </View>
       </OnLight>
       <TopUpSheet />
+      {/* Gen-Z Fest promo: only on a quiet Home screen, never over a ride or request. */}
+      <CampaignPromoGate />
     </View>
   );
 }
