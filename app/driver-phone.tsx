@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type Href, useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 
 import { AppScreen } from "@/components/app-screen";
@@ -9,24 +9,62 @@ import { AppText } from "@/components/app-text";
 import { WheelersWordmark } from "@/components/wheelers-wordmark";
 import { driverSignInStyles } from "@/components/driver-sign-in-style";
 import { brand } from "@/constants/brand";
+import { useDriverSignIn } from "@/hooks/use-driver-sign-in";
+import { useSignedInRescue } from "@/hooks/use-signed-in-rescue";
+import { WaitError, sendDriverStartCode } from "@/lib/api";
+import { offersBothSides, switchAppSide } from "@/lib/app-variant";
+import { toUserMessage } from "@/lib/error-messages";
 import { openPrivacy, openTerms } from "@/lib/legal-links";
-import { groupNationalDigits, riderPhoneFrom } from "@/lib/rider-sign-in";
+import { RESEND_WAIT_SECONDS, groupNationalDigits, riderPhoneFrom } from "@/lib/rider-sign-in";
 import { theme } from "@/theme";
 
 /**
  * A driver's way in, step 1 of 3 (Timi, 26 Dec 2026: "ask number, then we see Code, then Email/Google and Apple"):
  * their phone number. Same look as the driver sign-in page: cream, the orange wordmark, DRIVER, thick ink edges.
  *
- * DESIGN ONLY for now: Continue goes to the code page without sending a code. Nothing links here yet.
+ * Where the driver side opens when signed out (Timi, 28 Dec 2026: "number first ... then they enter code"). The terms
+ * come first, once on this phone, then the code goes out.
  */
 export default function DriverPhoneScreen() {
   const router = useRouter();
   const [typed, setTyped] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const phone = riderPhoneFrom(typed);
+  const { afterTerms } = useDriverSignIn();
+  useSignedInRescue(!sending);
+
+  const toCode = (sentAt: number) =>
+    router.push({ pathname: "/driver-code", params: { phone, sentAt: String(sentAt) } } as unknown as Href);
+
+  async function send() {
+    if (!phone || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await sendDriverStartCode({ phone });
+      toCode(Date.now());
+    } catch (failure) {
+      // A code went out a moment ago: go and type that one.
+      if (failure instanceof WaitError && failure.code === "WAIT_TO_RESEND") {
+        toCode(Date.now() - Math.max(0, RESEND_WAIT_SECONDS - failure.retryAfterSeconds) * 1000);
+        return;
+      }
+      setError(toUserMessage(failure, "The code was not sent. Please try again."));
+    } finally {
+      setSending(false);
+    }
+  }
 
   function onContinue() {
-    if (!phone) return;
-    router.push({ pathname: "/driver-code", params: { phone, sentAt: String(Date.now()) } } as unknown as Href);
+    if (!phone || sending) return;
+    afterTerms(() => void send());
+  }
+
+  function rideInstead() {
+    void switchAppSide("rider", "/rider-phone").then((switched) => {
+      if (!switched) router.replace("/rider-phone");
+    });
   }
 
   return (
@@ -67,7 +105,10 @@ export default function DriverPhoneScreen() {
             autoFocus
             keyboardType="number-pad"
             maxLength={14}
-            onChangeText={(value) => setTyped(groupNationalDigits(value))}
+            onChangeText={(value) => {
+              setTyped(groupNationalDigits(value));
+              setError(null);
+            }}
             onSubmitEditing={onContinue}
             placeholder="803 123 4567"
             placeholderTextColor={theme.colors.mutedLight}
@@ -79,26 +120,35 @@ export default function DriverPhoneScreen() {
           />
         </View>
 
+        {error ? (
+          <AppText accessibilityLiveRegion="polite" variant="bodySmall" color={theme.colors.danger} style={styles.error}>
+            {error}
+          </AppText>
+        ) : null}
+
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: !phone }}
-          disabled={!phone}
+          accessibilityState={{ disabled: !phone || sending, busy: sending }}
+          disabled={!phone || sending}
           onPress={onContinue}
-          style={({ pressed }) => [styles.button, pressed && styles.pressed, !phone && styles.disabled]}
+          style={({ pressed }) => [styles.button, pressed && styles.pressed, (!phone || sending) && styles.disabled]}
         >
+          {sending ? <ActivityIndicator color={theme.colors.white} /> : null}
           <AppText variant="label" color={theme.colors.white}>
-            Continue
+            {sending ? "Sending code" : "Continue"}
           </AppText>
         </Pressable>
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(250).duration(400)} style={styles.footer}>
-        <Pressable accessibilityRole="button" hitSlop={10} style={({ pressed }) => [styles.rideRow, pressed && styles.pressed]}>
-          <AppText variant="h3" color={brand.ink} style={styles.rideText}>
-            I want to ride instead
-          </AppText>
-          <Ionicons name="arrow-forward" size={20} color={brand.ink} />
-        </Pressable>
+        {offersBothSides ? (
+          <Pressable accessibilityRole="button" hitSlop={10} onPress={rideInstead} style={({ pressed }) => [styles.rideRow, pressed && styles.pressed]}>
+            <AppText variant="h3" color={brand.ink} style={styles.rideText}>
+              I want to ride instead
+            </AppText>
+            <Ionicons name="arrow-forward" size={20} color={brand.ink} />
+          </Pressable>
+        ) : null}
 
         <AppText variant="bodySmall" color={brand.muted} style={styles.terms}>
           By continuing you agree to our{" "}
@@ -156,4 +206,5 @@ const styles = StyleSheet.create({
   rideText: { textDecorationLine: "underline" },
   terms: { textAlign: "center", maxWidth: 260 },
   legalLink: { textDecorationLine: "underline" },
+  error: { marginTop: -theme.spacing.sm },
 });

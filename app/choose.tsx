@@ -62,10 +62,10 @@ export default function ChooseScreen() {
         />
         <Door
           disabled={switching}
-          hint={returning ? "Sign in as a driver with Apple, Google or email" : "Earn money driving with Wheelers"}
+          hint={returning ? "Sign in as a driver with your phone number" : "Earn money driving with Wheelers"}
           onPress={() => void drive()}
           order={1}
-          subtitle={returning ? "Sign in with Apple, Google or email." : "Earn on your schedule."}
+          subtitle={returning ? "Sign in with your phone number." : "Earn on your schedule."}
           title="Drive"
         />
       </View>

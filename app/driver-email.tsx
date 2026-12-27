@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams } from "expo-router";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown, ZoomIn } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 
@@ -8,6 +8,8 @@ import { AppScreen } from "@/components/app-screen";
 import { AppText, OnLight } from "@/components/app-text";
 import { FlowHeader } from "@/components/flow-header";
 import { brand } from "@/constants/brand";
+import { useDriverSignIn } from "@/hooks/use-driver-sign-in";
+import { useSignedInRescue } from "@/hooks/use-signed-in-rescue";
 import { riderPhoneFrom, spacedPhone } from "@/lib/rider-sign-in";
 import { theme } from "@/theme";
 
@@ -26,12 +28,16 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
  * A driver's way in, step 3 of 3: the number is proved, now the email for the account, by Google, Apple or typed.
  * The same three buttons as the driver sign-in page.
  *
- * DESIGN ONLY for now: the buttons do nothing yet.
+ * New drivers sign up here; a driver whose number was not on their account signs in to it here, and the number is
+ * put on it (lib/driver-phone-proof.ts).
  */
 export default function DriverEmailScreen() {
   const params = useLocalSearchParams<{ phone?: string }>();
   const raw = typeof params.phone === "string" ? params.phone : "";
   const phone = riderPhoneFrom(raw) ?? raw;
+  const { loadingProvider, apple, google, emailSignUp } = useDriverSignIn();
+  useSignedInRescue(loadingProvider === null);
+  const busy = loadingProvider !== null;
 
   return (
     <AppScreen backgroundColor={brand.cream} contentStyle={styles.container}>
@@ -50,17 +56,17 @@ export default function DriverEmailScreen() {
 
       <Animated.View entering={FadeInDown.delay(120).duration(400)} style={styles.buttons}>
         {Platform.OS === "ios" ? (
-          <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, styles.appleButton, pressed && styles.pressed]}>
-            <Ionicons name="logo-apple" size={22} color={theme.colors.white} />
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy: loadingProvider === "apple" }} disabled={busy} onPress={apple} style={({ pressed }) => [styles.button, styles.appleButton, pressed && styles.pressed]}>
+            {loadingProvider === "apple" ? <ActivityIndicator color={theme.colors.white} /> : <Ionicons name="logo-apple" size={22} color={theme.colors.white} />}
             <AppText variant="label" color={theme.colors.white}>
               Continue with Apple
             </AppText>
           </Pressable>
         ) : null}
 
-        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, styles.googleButton, pressed && styles.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy: loadingProvider === "google" }} disabled={busy} onPress={google} style={({ pressed }) => [styles.button, styles.googleButton, pressed && styles.pressed]}>
           <OnLight>
-            <GoogleIcon size={20} />
+            {loadingProvider === "google" ? <ActivityIndicator color={brand.ink} /> : <GoogleIcon size={20} />}
             <AppText variant="label" color={brand.ink}>
               Continue with Google
             </AppText>
@@ -75,7 +81,7 @@ export default function DriverEmailScreen() {
           <View style={styles.dividerLine} />
         </View>
 
-        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, styles.emailButton, pressed && styles.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={emailSignUp} style={({ pressed }) => [styles.button, styles.emailButton, pressed && styles.pressed]}>
           <Ionicons name="mail-outline" size={20} color={brand.ink} />
           <AppText variant="label" color={brand.ink}>
             Continue with email

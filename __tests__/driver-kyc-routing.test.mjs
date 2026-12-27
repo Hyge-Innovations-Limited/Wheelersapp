@@ -22,6 +22,7 @@ const entry = join(dir, 'entry.ts');
 writeFileSync(entry, `
 export * from '${join(projectRoot, 'lib/post-auth.ts')}';
 export * from '${join(projectRoot, 'lib/driver-kyc.ts')}';
+export * from '${join(projectRoot, 'lib/driver-phone-proof.ts')}';
 export { clearStoredAuthState } from '${join(projectRoot, 'lib/auth-state.ts')}';
 `);
 const outFile = join(dir, 'bundle.cjs');
@@ -35,7 +36,7 @@ execFileSync('npx', [
 ], { cwd: projectRoot, stdio: 'pipe' });
 
 const req = createRequire(import.meta.url);
-const { resolvePostAuthRoute, checkDriverKyc, clearStoredAuthState, knownDriverKyc, emitKycRequired, onKycRequired, kycLockTarget, kycLockCovers, noteDriverKyc, onDriverKycChange } = req(outFile);
+const { resolvePostAuthRoute, checkDriverKyc, clearStoredAuthState, knownDriverKyc, emitKycRequired, onKycRequired, kycLockTarget, kycLockCovers, noteDriverKyc, onDriverKycChange, rememberPhoneProof, forgetPhoneProof, onPhoneVerified, phoneLockTarget, PHONE_LOCK_ROUTE } = req(outFile);
 const kyc = req(join(here, 'stubs/kyc-api.cjs')).__kyc;
 const store = req(join(here, 'stubs/secure-store.cjs')).__store;
 
@@ -43,7 +44,7 @@ const driver = { role: 'DRIVER', onboardingComplete: true, onboardingRoute: '/dr
 const rider = { role: 'RIDER', onboardingComplete: true, onboardingRoute: '/rider' };
 const offline = new Error('Network request failed');
 
-test.beforeEach(async () => { await clearStoredAuthState(); store.clear(); kyc.answer = null; kyc.calls = 0; });
+test.beforeEach(async () => { await clearStoredAuthState(); store.clear(); kyc.answer = null; kyc.calls = 0; kyc.claims = []; kyc.claimAnswer = null; forgetPhoneProof(); });
 
 test('a driver who only signed up (KYC not started) goes to verification, never the dashboard', async () => {
   kyc.answer = 'PENDING';
@@ -124,6 +125,15 @@ test('the lock: documents in, the driver waits on "Under review" and cannot go a
     assert.equal(kycLockTarget('SUBMITTED', at(screen)), null, `${screen} is open to a driver under review`);
     assert.equal(kycLockCovers('SUBMITTED', at(screen)), false);
     if (screen === 'driver/doc-upload') continue;
+    // The phone lock sends any driver without a proved number to Your phone number (Timi, 28 Dec 2026).
+    if (screen === 'driver/verify-phone') {
+      for (const status of ['PENDING', 'REJECTED', null]) {
+        assert.equal(kycLockTarget(status, at(screen)), null, `${status}: may prove their number`);
+        assert.equal(kycLockCovers(status, at(screen)), false);
+      }
+      assert.equal(kycLockCovers(undefined, at(screen)), true, 'covered until the status is known');
+      continue;
+    }
     assert.equal(kycLockTarget('REJECTED', at(screen)), '/driver/onboarding/pending', `${screen}: a rejected driver fixes verification first`);
     assert.equal(kycLockTarget(null, at(screen)), '/driver/onboarding/welcome', `${screen}: not before applying`);
     assert.equal(kycLockCovers(null, at(screen)), true);
@@ -153,4 +163,47 @@ test('approval seen by the pending screen reaches the lock', () => {
   off();
   assert.deepEqual(seen, ['APPROVED']);
   assert.equal(knownDriverKyc(), 'APPROVED');
+});
+
+// ── Number first (Timi, 28 Dec 2026) ─────────────────────────────────────────
+
+test('a number proved before sign-in goes on the account as the driver signs in, once', async () => {
+  kyc.answer = 'PENDING';
+  let told = 0;
+  const off = onPhoneVerified(() => { told += 1; });
+  rememberPhoneProof('proof-abc');
+  assert.equal(await resolvePostAuthRoute(driver, 'token-1'), '/driver/onboarding/welcome');
+  assert.deepEqual(kyc.claims, [{ accessToken: 'token-1', proof: 'proof-abc' }]);
+  assert.equal(told, 1, 'the phone lock is told');
+  await resolvePostAuthRoute(driver, 'token-1');
+  assert.equal(kyc.claims.length, 1, 'a proof is used once');
+  off();
+});
+
+test('a proof the server refuses does not stop the sign-in: the phone lock asks again', async () => {
+  kyc.answer = 'APPROVED';
+  kyc.claimAnswer = new Error('PROOF_EXPIRED');
+  rememberPhoneProof('old-proof');
+  assert.equal(await resolvePostAuthRoute(driver, 'token'), '/driver/(tabs)/home');
+  assert.equal(kyc.claims.length, 1);
+});
+
+test('no proof, nothing claimed; riders never claim', async () => {
+  kyc.answer = 'PENDING';
+  await resolvePostAuthRoute(driver, 'token');
+  rememberPhoneProof('p');
+  await resolvePostAuthRoute(rider, 'token');
+  assert.equal(kyc.claims.length, 0);
+});
+
+test('the phone lock: a driver with no proved number goes to Your phone number from every screen, never during a trip', () => {
+  assert.equal(PHONE_LOCK_ROUTE, '/driver/verify-phone?required=1');
+  for (const screen of ['driver/(tabs)/home', 'driver/(tabs)/wallet', 'driver/withdraw', 'driver/onboarding/welcome', 'driver/onboarding/pending', 'driver/docs']) {
+    assert.equal(phoneLockTarget(true, false, at(screen)), PHONE_LOCK_ROUTE, screen);
+    assert.equal(phoneLockTarget(false, false, at(screen)), null, `${screen}: proved, free`);
+    assert.equal(phoneLockTarget(true, true, at(screen)), null, `${screen}: on a trip, the trip first`);
+  }
+  for (const screen of ['driver/verify-phone', 'driver/incoming-request', 'driver/pending-bid', 'driver/navigation', 'driver/arrived', 'driver/active-trip', 'driver/group-trip', 'driver/payout', 'driver/face-check']) {
+    assert.equal(phoneLockTarget(true, false, at(screen)), null, `${screen} is left alone`);
+  }
 });

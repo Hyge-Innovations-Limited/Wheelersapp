@@ -199,7 +199,7 @@ export default function DriverSettingsScreen() {
           style: 'destructive',
           onPress: async () => {
             await logout();
-            router.replace('/driver-auth' as Href);
+            router.replace('/driver-phone' as Href);
           },
         },
       ],
@@ -221,7 +221,7 @@ export default function DriverSettingsScreen() {
               if (!accessToken) throw new Error('Not authenticated');
               await deleteAccount({ accessToken });
               await logout();
-              router.replace('/driver-auth' as Href);
+              router.replace('/driver-phone' as Href);
             } catch (err) {
               Alert.alert(
                 'Error',

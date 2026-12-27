@@ -46,6 +46,8 @@ const onPapers = (status: string | null | undefined, segments: string[]) =>
     (status === "SUBMITTED" && PAPERS_SCREENS.has(segments[1] ?? ""))
     // Signing up: the car papers step sends each paper from here.
     || (status !== undefined && status !== "APPROVED" && segments[1] === "doc-upload")
+    // A driver with no proved number is sent here by the phone lock, whatever their status (Timi, 28 Dec 2026).
+    || (status !== undefined && segments[1] === "verify-phone")
   );
 
 export function kycLockTarget(status: string | null | undefined, segments: string[]): DriverKycRoute | null {

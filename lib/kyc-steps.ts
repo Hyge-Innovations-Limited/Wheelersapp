@@ -1,18 +1,21 @@
 /**
  * The verification steps, in the order a driver fills them in. A new driver
- * walks all seven, the car papers last (that step sends it); a driver sent
+ * walks all six, the car papers last (that step sends it); a driver sent
  * back to fix something walks only what was rejected (fix mode), and the
  * last of those sends it.
  *
  * "details" (the name, licence number and expiry, as on the licence) is typed
- * right after the licence is photographed, and "phone" (a code sent to the
- * driver's number, typed back) comes after the car's details. A reviewer
- * never sends either back as a step: they are put right from Your papers,
- * so they are not part of fix mode.
+ * right after the licence is photographed. A reviewer never sends it back as
+ * a step: it is put right from Your papers, so it is not part of fix mode.
+ *
+ * "phone" is no longer walked here (Timi, 28 Dec 2026): the number is proved
+ * before sign-in (app/driver-phone.tsx), and a driver without one is asked for
+ * it when they open the app (lib/use-driver-phone-lock.ts). It stays a name so
+ * an old draft that stopped on it still opens.
  */
 export type KycStep = "licence" | "details" | "selfie" | "vehicle" | "phone" | "vehiclePhotos" | "papers";
 
-export const KYC_STEPS: readonly KycStep[] = ["licence", "details", "selfie", "vehicle", "phone", "vehiclePhotos", "papers"];
+export const KYC_STEPS: readonly KycStep[] = ["licence", "details", "selfie", "vehicle", "vehiclePhotos", "papers"];
 
 /** What a reviewer can send back. */
 export const FIXABLE_STEPS: readonly KycStep[] = ["licence", "selfie", "vehicle", "vehiclePhotos"];

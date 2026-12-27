@@ -6,6 +6,8 @@ import { DriverSessionProvider } from '@/lib/driver-session';
 import { DriverTripLiveActivity } from '@/components/trip-live-activity';
 import { DriverLiveCallHost } from '@/lib/live-call/hosts';
 import { useDriverKycLock } from '@/lib/use-driver-kyc-lock';
+import { useDriverPhoneLock } from '@/lib/use-driver-phone-lock';
+import { useDriverSession } from '@/lib/driver-session';
 import { theme } from '@/theme';
 
 /** Covers any driver screen an unapproved driver lands on while the lock moves them to verification. */
@@ -17,6 +19,13 @@ function DriverKycLock() {
       <ActivityIndicator color={theme.colors.orange} />
     </View>
   );
+}
+
+/** A driver with no proved number is taken to Your phone number (not during a trip). */
+function DriverPhoneLock() {
+  const { session } = useDriverSession();
+  useDriverPhoneLock(Boolean(session.currentRide));
+  return null;
 }
 
 export default function DriverLayout() {
@@ -53,6 +62,7 @@ export default function DriverLayout() {
       </Stack>
       <DriverNoticeBanner />
       <DriverKycLock />
+      <DriverPhoneLock />
       {/* The driver's trip on the lock screen and in the Dynamic Island (iPhone). */}
       <DriverTripLiveActivity />
       </DriverLiveCallHost>

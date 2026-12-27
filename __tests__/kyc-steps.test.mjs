@@ -23,14 +23,14 @@ const { fixStepsFrom, nextKycStep, kycProgress, stepsToWalk, KYC_STEPS, FIXABLE_
 
 test('a new application walks every step, and the car papers send it', () => {
   assert.deepEqual(stepsToWalk(null), [...KYC_STEPS]);
-  assert.deepEqual([...KYC_STEPS], ['licence', 'details', 'selfie', 'vehicle', 'phone', 'vehiclePhotos', 'papers']);
+  // The number is proved before sign-in now (Timi, 28 Dec 2026), not among the steps.
+  assert.deepEqual([...KYC_STEPS], ['licence', 'details', 'selfie', 'vehicle', 'vehiclePhotos', 'papers']);
   assert.equal(nextKycStep('licence', null), 'details', 'the licence\'s details are typed right after its photo');
   assert.equal(nextKycStep('details', null), 'selfie');
-  assert.equal(nextKycStep('vehicle', null), 'phone', 'the number is proved before the photos are sent');
-  assert.equal(nextKycStep('phone', null), 'vehiclePhotos');
+  assert.equal(nextKycStep('vehicle', null), 'vehiclePhotos');
   assert.equal(nextKycStep('vehiclePhotos', null), 'papers');
   assert.equal(nextKycStep('papers', null), null);
-  assert.deepEqual(kycProgress('licence', null), { count: 8, active: 1 }, 'the welcome screen is step 0');
+  assert.deepEqual(kycProgress('licence', null), { count: 7, active: 1 }, 'the welcome screen is step 0');
 });
 
 test('sent back for the licence only: one step, and it sends', () => {

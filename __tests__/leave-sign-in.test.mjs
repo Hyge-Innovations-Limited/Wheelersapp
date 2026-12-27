@@ -46,7 +46,8 @@ test('every sign-in ending uses it, driver and rider', () => {
     const src = readFileSync(join(projectRoot, file), 'utf8');
     assert.equal(src.split('replaceClearingHistory(router,').length - 1, n, file);
   };
-  uses('app/driver-auth.tsx', 2);
+  uses('hooks/use-driver-sign-in.ts', 2);
+  uses('app/driver-code.tsx', 1);
   uses('app/account-auth.tsx', 1);
   uses('app/rider-auth.tsx', 2);
   uses('app/driver/onboarding/pending.tsx', 2);

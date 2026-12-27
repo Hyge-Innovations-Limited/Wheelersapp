@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 export type AppVariant = "rider" | "driver";
-export type VariantPublicRoute = "/welcome" | "/rider-auth" | "/account-auth" | "/driver-auth";
+export type VariantPublicRoute = "/welcome" | "/rider-auth" | "/account-auth" | "/driver-auth" | "/driver-phone";
 
 const MODE_KEY = "wheelers.app.mode";
 /** One screen to open on after a change of side, read once and forgotten. */
@@ -38,9 +38,10 @@ export const appDisplayName = "Wheelers";
 export const targetAuthRole = isDriverApp ? "DRIVER" : "RIDER";
 
 // Signed out, a rider starts at the welcome screen (then Ride or Drive, then
-// their phone number); a driver starts at driver sign-in.
+// their phone number); a driver starts at their phone number (Timi, 28 Dec 2026: "number first"), then the code,
+// then Google, Apple or email.
 export const publicEntryRoute: VariantPublicRoute = isDriverApp
-  ? "/driver-auth"
+  ? "/driver-phone"
   : "/welcome";
 
 export function isRoleAllowedInVariant(role: "RIDER" | "DRIVER" | "BOTH"): boolean {

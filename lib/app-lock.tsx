@@ -37,6 +37,9 @@ const PUBLIC_ROUTES = new Set([
   "/rider-auth",
   "/account-auth",
   "/driver-auth",
+  "/driver-phone",
+  "/driver-code",
+  "/driver-email",
   "/legal",
 ]);
 

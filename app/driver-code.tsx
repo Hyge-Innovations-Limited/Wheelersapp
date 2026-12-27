@@ -1,6 +1,6 @@
-import { type Href, useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 import { AppScreen } from "@/components/app-screen";
@@ -8,7 +8,15 @@ import { AppText } from "@/components/app-text";
 import { driverSignInStyles } from "@/components/driver-sign-in-style";
 import { FlowHeader } from "@/components/flow-header";
 import { brand } from "@/constants/brand";
+import { sendDriverStartCode, verifyDriverStartCode, WaitError } from "@/lib/api";
+import { storeLocalAccessToken } from "@/lib/access-token";
+import { persistAuthenticatedRole } from "@/lib/auth-state";
+import { useAuth } from "@/lib/auth";
 import { secondsUntil } from "@/lib/countdown";
+import { rememberPhoneProof } from "@/lib/driver-phone-proof";
+import { toUserMessage } from "@/lib/error-messages";
+import { replaceClearingHistory } from "@/lib/leave-sign-in";
+import { resolvePostAuthRoute } from "@/lib/post-auth";
 import { CODE_LENGTH, RESEND_WAIT_SECONDS, resendLabel, riderPhoneFrom, spacedPhone } from "@/lib/rider-sign-in";
 import { theme } from "@/theme";
 
@@ -16,7 +24,8 @@ import { theme } from "@/theme";
  * A driver's way in, step 2 of 3: the 6-digit code sent to their number. Six boxes, as on the rider side, in the
  * driver sign-in look.
  *
- * DESIGN ONLY for now: any 6 digits go on to step 3. Nothing is checked yet.
+ * The right code: a driver who already proved this number is signed in to that account; anyone else goes on to
+ * pick their account (Google, Apple or email), and the number is put on it once they are in.
  */
 export default function DriverCodeScreen() {
   const router = useRouter();
@@ -24,8 +33,14 @@ export default function DriverCodeScreen() {
   const raw = typeof params.phone === "string" ? params.phone : "";
   const phone = riderPhoneFrom(raw) ?? raw;
   const sentAt = Number(params.sentAt) > 0 ? Number(params.sentAt) : Date.now();
+  const { refreshAuthState } = useAuth();
   const inputRef = useRef<TextInput>(null);
+  const checkingRef = useRef(false);
   const [code, setCode] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resendAt, setResendAt] = useState(() => sentAt + RESEND_WAIT_SECONDS * 1000);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -33,12 +48,53 @@ export default function DriverCodeScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  const waitLeft = secondsUntil(sentAt + RESEND_WAIT_SECONDS * 1000, now);
+  if (!riderPhoneFrom(raw)) return <Redirect href={"/driver-phone" as Href} />;
+
+  const waitLeft = secondsUntil(resendAt, now);
   const full = code.length === CODE_LENGTH;
 
-  function onContinue(entered = code) {
-    if (entered.length !== CODE_LENGTH) return;
-    router.push({ pathname: "/driver-email", params: { phone } } as unknown as Href);
+  async function onContinue(entered = code) {
+    // A ref, not the state: SMS autofill can deliver the digits twice in one tick.
+    if (checkingRef.current || entered.length !== CODE_LENGTH) return;
+    checkingRef.current = true;
+    setChecking(true);
+    setError(null);
+    try {
+      const result = await verifyDriverStartCode({ phone, code: entered });
+      if (result.signedIn) {
+        await storeLocalAccessToken(result.accessToken);
+        const nextState = await persistAuthenticatedRole("DRIVER");
+        await refreshAuthState();
+        replaceClearingHistory(router, await resolvePostAuthRoute(nextState, result.accessToken));
+        return;
+      }
+      rememberPhoneProof(result.proof);
+      router.replace({ pathname: "/driver-email", params: { phone } } as unknown as Href);
+    } catch (failure) {
+      setError(toUserMessage(failure, "The code was not checked. Please try again."));
+      setCode("");
+      inputRef.current?.focus();
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
+    }
+  }
+
+  async function resend() {
+    if (resending || waitLeft > 0) return;
+    setResending(true);
+    setError(null);
+    try {
+      await sendDriverStartCode({ phone });
+      setCode("");
+      setResendAt(Date.now() + RESEND_WAIT_SECONDS * 1000);
+      inputRef.current?.focus();
+    } catch (failure) {
+      if (failure instanceof WaitError) setResendAt(Date.now() + failure.retryAfterSeconds * 1000);
+      setError(toUserMessage(failure, "The code was not sent. Please try again."));
+    } finally {
+      setResending(false);
+    }
   }
 
   return (
@@ -68,7 +124,8 @@ export default function DriverCodeScreen() {
             onChangeText={(value) => {
               const digits = value.replace(/\D/g, "").slice(0, CODE_LENGTH);
               setCode(digits);
-              if (digits.length === CODE_LENGTH) onContinue(digits);
+              setError(null);
+              if (digits.length === CODE_LENGTH) void onContinue(digits);
             }}
             ref={inputRef}
             style={styles.hiddenInput}
@@ -77,11 +134,19 @@ export default function DriverCodeScreen() {
           />
         </Pressable>
 
-        <View style={styles.links}>
-          <AppText variant="label" color={waitLeft > 0 ? brand.muted : theme.colors.orange}>
-            {resendLabel(waitLeft)}
+        {error ? (
+          <AppText accessibilityLiveRegion="polite" variant="bodySmall" color={theme.colors.danger}>
+            {error}
           </AppText>
-          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => router.back()}>
+        ) : null}
+
+        <View style={styles.links}>
+          <Pressable accessibilityRole="button" disabled={waitLeft > 0 || resending} hitSlop={8} onPress={() => void resend()}>
+            <AppText variant="label" color={waitLeft > 0 ? brand.muted : theme.colors.orange}>
+              {resending ? "Sending" : resendLabel(waitLeft)}
+            </AppText>
+          </Pressable>
+          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => router.replace("/driver-phone" as Href)}>
             <AppText variant="label" color={brand.ink} style={styles.underline}>
               Change number
             </AppText>
@@ -91,13 +156,14 @@ export default function DriverCodeScreen() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: !full }}
-        disabled={!full}
-        onPress={() => onContinue()}
-        style={({ pressed }) => [styles.button, pressed && styles.pressed, !full && styles.disabled]}
+        accessibilityState={{ disabled: !full || checking, busy: checking }}
+        disabled={!full || checking}
+        onPress={() => void onContinue()}
+        style={({ pressed }) => [styles.button, pressed && styles.pressed, (!full || checking) && styles.disabled]}
       >
+        {checking ? <ActivityIndicator color={theme.colors.white} /> : null}
         <AppText variant="label" color={theme.colors.white}>
-          Continue
+          {checking ? "Checking" : "Continue"}
         </AppText>
       </Pressable>
     </AppScreen>

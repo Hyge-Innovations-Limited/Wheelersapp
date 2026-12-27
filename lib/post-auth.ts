@@ -1,5 +1,6 @@
 import { recordPrivacyConsent } from "@/lib/api";
 import { checkDriverKyc, routeForKyc } from "@/lib/driver-kyc";
+import { claimPendingPhone } from "@/lib/driver-phone-proof";
 import { DRIVER_TERMS_KEY, hasAcceptedTerms } from "@/lib/terms-acceptance";
 import {
   getAuthenticatedRoute,
@@ -42,6 +43,9 @@ export async function resolvePostAuthRoute(
         driverTermsSent = false;
       });
   }
+
+  // The number they proved before signing in goes on this account first.
+  await claimPendingPhone(accessToken);
 
   // The server's answer; when it cannot be reached, its last answer. Never
   // known at all: onboarding, not a dashboard they may not be entitled to.

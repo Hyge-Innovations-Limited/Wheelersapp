@@ -2265,10 +2265,10 @@ export class WaitError extends ApiError {
   }
 }
 
-async function phoneRequest<T>(method: "GET" | "POST", path: string, accessToken: string, body: unknown, fallbackError: string): Promise<T> {
+async function phoneRequest<T>(method: "GET" | "POST", path: string, accessToken: string | null, body: unknown, fallbackError: string): Promise<T> {
   const answer = await fetchJsonWithin(fetch, `${apiBaseUrl}${path}`, {
     method,
-    headers: { authorization: `Bearer ${accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    headers: { ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   }, { read: method === "GET" }).catch((error) => {
     throw new Error(error instanceof NoAnswerError ? error.message : buildConnectivityErrorMessage());
@@ -2293,6 +2293,26 @@ export function sendDriverPhoneCode(input: { accessToken: string; phone: string 
 
 export function verifyDriverPhoneCode(input: { accessToken: string; code: string }): Promise<{ verified: boolean; phone: string }> {
   return phoneRequest<{ verified: boolean; phone: string }>("POST", "/drivers/phone/verify-code", input.accessToken, { code: input.code }, "The code was not checked. Please try again.");
+}
+
+/**
+ * A driver's way in starts with their number, before any account (Timi, 28 Dec 2026). The right code signs in a
+ * driver who already proved that number; anyone else gets a proof to put the number on the account they sign in to.
+ */
+export type DriverStartResult =
+  | { signedIn: true; accessToken: string; tokenType: "Bearer"; privacyConsent?: "PENDING" | "AGREED" | "DECLINED"; user: BackendUser }
+  | { signedIn: false; proof: string; phone: string; expiresInMinutes: number };
+
+export function sendDriverStartCode(input: { phone: string }): Promise<DriverPhoneCodeSent> {
+  return phoneRequest<DriverPhoneCodeSent>("POST", "/drivers/phone/start/send-code", null, { phone: input.phone }, "The code was not sent. Please try again.");
+}
+
+export function verifyDriverStartCode(input: { phone: string; code: string }): Promise<DriverStartResult> {
+  return phoneRequest<DriverStartResult>("POST", "/drivers/phone/start/verify-code", null, { phone: input.phone, code: input.code }, "The code was not checked. Please try again.");
+}
+
+export function claimDriverPhone(input: { accessToken: string; proof: string }): Promise<{ verified: boolean; phone: string }> {
+  return phoneRequest<{ verified: boolean; phone: string }>("POST", "/drivers/phone/claim", input.accessToken, { proof: input.proof }, "Your number was not saved. Please try again.");
 }
 
 // ── Chat ──────────────────────────────────────────────────────────
