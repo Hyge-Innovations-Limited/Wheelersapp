@@ -13,17 +13,22 @@ import { parseRideOfferPayload, type RideOffer } from '@/lib/driver-session-redu
  */
 export const OFFLINE_POLL_MS = 60_000;
 
+/** A card an offline driver looks at, with their own offer on it when one is still open (newer servers). */
+export type OfflineOffer = RideOffer & { yourOfferNgn?: number };
+
 /** The server's cards, as offers still open at `now`, rides for now first (as the server sends them). */
-export function parseOfflineItems(items: unknown, now: number): RideOffer[] {
+export function parseOfflineItems(items: unknown, now: number): OfflineOffer[] {
   if (!Array.isArray(items)) return [];
-  const out: RideOffer[] = [];
+  const out: OfflineOffer[] = [];
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     const offer = parseRideOfferPayload(item as Record<string, unknown>, now);
     if (!offer || !offer.rideId) continue;
     const closes = Date.parse(offer.bidsCloseAt ?? offer.expiresAt);
     if (Number.isFinite(closes) && closes <= now) continue;
-    out.push(offer);
+    // Their offer on a ride for later stays while they are offline (Timi, 27 Dec 2026): the card says it.
+    const mine = Number((item as Record<string, unknown>).yourOfferNgn);
+    out.push(Number.isFinite(mine) && mine > 0 ? { ...offer, yourOfferNgn: mine } : offer);
   }
   return out;
 }
@@ -32,8 +37,8 @@ export function useOfflineRequests(input: {
   enabled: boolean;
   coords: { lat: number; lng: number } | null;
   getAccessToken: AccessTokenGetter;
-}): RideOffer[] {
-  const [offers, setOffers] = useState<RideOffer[]>([]);
+}): OfflineOffer[] {
+  const [offers, setOffers] = useState<OfflineOffer[]>([]);
   const coordsRef = useRef(input.coords);
   coordsRef.current = input.coords;
   const tokenRef = useRef(input.getAccessToken);

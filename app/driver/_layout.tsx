@@ -26,7 +26,9 @@ export default function DriverLayout() {
       <DriverTripRouter />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="incoming-request" options={{ presentation: 'modal' }} />
+        {/* The screen draws its own dimmed backdrop and bottom sheet: a page-sheet modal put a second grey card above
+            it on iPhone (Timi, 27 Dec 2026: "something on top, bad UI"). */}
+        <Stack.Screen name="incoming-request" options={{ presentation: 'transparentModal', animation: 'fade' }} />
         <Stack.Screen name="pending-bid" options={{ presentation: 'modal' }} />
         <Stack.Screen name="navigation" />
         <Stack.Screen name="face-check" />

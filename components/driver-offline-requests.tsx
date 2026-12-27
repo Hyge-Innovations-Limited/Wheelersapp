@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText, OnLight } from '@/components/app-text';
 import { ScheduledBadge } from '@/components/scheduled-badge';
-import type { RideOffer } from '@/lib/driver-session-reducer';
+import type { OfflineOffer } from '@/lib/offline-requests';
 import { scheduledLabel } from '@/lib/scheduled-label';
 import { routeWords } from '@/lib/trip-words';
 import { theme } from '@/theme';
@@ -15,7 +15,7 @@ function formatNgn(amount: number): string {
  * The requests an offline driver sees (25 Dec 2026), to look at only: no Accept, no price. A tap is Go Online, as the
  * button below; online, the real cards take their place.
  */
-export function DriverOfflineRequests({ offers, onGoOnline }: { offers: RideOffer[]; onGoOnline: () => void }) {
+export function DriverOfflineRequests({ offers, onGoOnline }: { offers: OfflineOffer[]; onGoOnline: () => void }) {
   return (
     <ScrollView style={styles.list} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
       {offers.map((offer) => {
@@ -43,6 +43,11 @@ export function DriverOfflineRequests({ offers, onGoOnline }: { offers: RideOffe
                   </AppText>
                 ) : null}
               </View>
+              {offer.yourOfferNgn ? (
+                <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
+                  {`Your offer ${formatNgn(offer.yourOfferNgn)}`}
+                </AppText>
+              ) : null}
             </OnLight>
           </Pressable>
         );

@@ -61,3 +61,11 @@ test('nothing usable: an empty list', () => {
   assert.deepEqual(parseOfflineItems(null, NOW), []);
   assert.deepEqual(parseOfflineItems({ items: [] }, NOW), []);
 });
+
+test('the driver\'s own offer still open on a card comes with it; none, or a broken amount: nothing (27 Dec 2026)', () => {
+  const later = card('later-2', { scheduled: true, scheduledFor: new Date(NOW + 5 * 3600_000).toISOString(), expiresAt: new Date(NOW + 4 * 3600_000).toISOString(), listed: true, yourOfferNgn: 6100 });
+  const [mine, plain, broken] = parseOfflineItems([later, card('now-2'), card('now-3', { yourOfferNgn: 'x' })], NOW);
+  assert.equal(mine.yourOfferNgn, 6100);
+  assert.equal(plain.yourOfferNgn, undefined);
+  assert.equal(broken.yourOfferNgn, undefined);
+});

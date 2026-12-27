@@ -210,6 +210,12 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
     navigate(typeof data.rideId === 'string' ? `/scheduled-ride?rideId=${encodeURIComponent(data.rideId)}` : '/rider/history?tab=scheduled');
     return;
   }
+  // The rider's new price on a ride for later this driver offered on while offline or on a trip (27 Dec 2026): Home,
+  // where the card shows their offer and Go online is.
+  if (isDriverApp && data?.type === 'ride:scheduled_bid_update') {
+    navigate('/driver/(tabs)/home');
+    return;
+  }
   // A new request: the Active tab with that request's card on top; if the
   // ride is already gone, the tab alone.
   if (isDriverApp && data?.type === 'ride:request') {

@@ -388,3 +388,10 @@ test("Mr James's messages open the screen their button means", () => {
   assert.deepEqual(run({ type: 'lifecycle' }, true).nav, ['/driver/(tabs)/home']);
   assert.deepEqual(run({ type: 'lifecycle', open: 'nope' }, false).nav, ['/rider']);
 });
+
+test('driver: the rider\'s new price on a ride for later they offered on while away opens Home, and is never silenced (27 Dec 2026)', async () => {
+  assert.deepEqual(run({ type: 'ride:scheduled_bid_update', rideId: 'r9' }, true).nav, ['/driver/(tabs)/home']);
+  assert.deepEqual(run({ type: 'ride:scheduled_bid_update', rideId: 'r9' }, false).nav, [], 'rider app: nothing');
+  const { DRIVER_NEWS_PUSH_TYPES } = await import('../lib/driver-push-quiet.ts').catch(() => ({ DRIVER_NEWS_PUSH_TYPES: null }));
+  if (DRIVER_NEWS_PUSH_TYPES) assert.equal(DRIVER_NEWS_PUSH_TYPES.includes('ride:scheduled_bid_update'), false, 'rings with the app open: the offline Home has no socket news');
+});
