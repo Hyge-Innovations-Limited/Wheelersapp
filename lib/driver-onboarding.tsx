@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { File } from "expo-file-system";
 import { ApiError, resubmitDriverKyc, submitDriverKyc, uploadDriverKycPhoto } from "@/lib/api";
-import { sendKycApplication, type SentPhotos } from "@/lib/kyc-photos";
+import { PhotoGoneError, sendKycApplication, type SentPhotos } from "@/lib/kyc-photos";
 import { carPhotoPlacesToSend, carPhotosReady, carPhotosToSend, withCarPhoto } from "@/lib/car-photos";
 import { getAccessTokenWithRetry, getStoredLocalAccessToken, type AccessTokenGetter } from "@/lib/access-token";
 import { DRAFT_KEY, draftFrom, draftHasProgress, restoreDraft } from "@/lib/driver-onboarding-draft";
@@ -91,6 +91,27 @@ async function uriToBase64(uri: string): Promise<string> {
   return file.base64();
 }
 
+/** Is a photo's file still on the phone? Cheap phones clear the app's photo cache. */
+function fileExists(uri: string): boolean {
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The form without a photo whose file is gone, so its step opens empty and asks for it again (Timi, 29 Dec 2026).
+ * Only that photo: the rest of what the driver did stays.
+ */
+export function withoutGonePhoto(data: OnboardingData, gone: { part: "licence" | "selfie" | "vehicle"; uri: string }): OnboardingData {
+  if (gone.part === "licence") return data.licenceUri === gone.uri ? { ...data, licenceUri: null } : data;
+  if (gone.part === "selfie") return data.selfieUri === gone.uri ? { ...data, selfieUri: null, selfieCheck: null } : data;
+  return data.vehiclePhotos.includes(gone.uri)
+    ? { ...data, vehiclePhotos: data.vehiclePhotos.map((uri) => (uri === gone.uri ? "" : uri)) }
+    : data;
+}
+
 /** The first step of these still missing what it needs, if any. */
 function firstMissing(data: OnboardingData, steps: readonly KycStep[]): KycStep | null {
   for (const step of steps) {
@@ -131,13 +152,7 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
       try {
         owner.current = accountOf(await getStoredLocalAccessToken());
         if (!owner.current) return;
-        const kept = restoreDraft(await AsyncStorage.getItem(DRAFT_KEY), owner.current, Date.now(), (uri) => {
-          try {
-            return new File(uri).exists;
-          } catch {
-            return false;
-          }
-        });
+        const kept = restoreDraft(await AsyncStorage.getItem(DRAFT_KEY), owner.current, Date.now(), fileExists);
         // Only into an untouched form: what they have just done here wins.
         if (live && kept) setData((prev) => (draftHasProgress(prev) ? prev : { ...prev, ...kept }));
       } catch {
@@ -233,6 +248,7 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
       // little memory never builds one huge request; a server from before that gets them all in one, as before.
       await sendKycApplication(photos, accountOf(accessToken) ?? "", {
         read: uriToBase64,
+        exists: fileExists,
         upload: async (part, image) => (await uploadDriverKycPhoto({ accessToken, part, image })).photo,
         answerOf: (error) => (error instanceof ApiError ? { status: error.status, code: error.code, message: error.message } : null),
         send: async (photoFields) => {
@@ -255,7 +271,11 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
             licenceExpiresOn: data.legalDetails!.licenceExpiresOn!,
           });
         },
-      }, sentPhotos.current);
+      }, sentPhotos.current).catch((error: unknown) => {
+        // A photo no longer on the phone: forget it, so its step asks for it again (the caller says which).
+        if (error instanceof PhotoGoneError) setData((prev) => withoutGonePhoto(prev, error));
+        throw error;
+      });
       // Sent: there is nothing left to pick up later.
       await AsyncStorage.removeItem(DRAFT_KEY).catch(() => undefined);
     } finally {

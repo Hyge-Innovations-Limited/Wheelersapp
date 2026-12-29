@@ -2,10 +2,18 @@ import { useRouter, type Href } from "expo-router";
 import { Alert } from "react-native";
 
 import { ApiError } from "@/lib/api";
+import { PhotoGoneError, type KycPhotoPart } from "@/lib/kyc-photos";
 import { toUserMessage } from "@/lib/error-messages";
 import { useAuth } from "@/lib/auth";
 import { useDriverOnboarding, type OnboardingData } from "@/lib/driver-onboarding";
 import { KYC_STEP_ROUTES, kycProgress, kycStepLabel, nextKycStep, type KycStep } from "@/lib/kyc-steps";
+
+/** What Submit says when a photo's file is gone from the phone, and the step that takes it again. */
+export const PHOTO_GONE: Record<KycPhotoPart, { title: string; message: string; button: string; step: KycStep }> = {
+  licence: { title: "Licence needed again", message: "Your licence is no longer on this phone. Add it again.", button: "Add it", step: "licence" },
+  selfie: { title: "Selfie needed again", message: "Your selfie is no longer on this phone. Take it again.", button: "Take it", step: "selfie" },
+  vehicle: { title: "Car photo needed again", message: "A car photo is no longer on this phone. Take it again.", button: "Take it", step: "vehiclePhotos" },
+};
 
 /**
  * Where a verification step's button goes: the next step to walk, or, on the
@@ -39,6 +47,15 @@ export function useKycStep(step: KycStep) {
         Alert.alert("Check your details", toUserMessage(error, "Check your name, then send again."), [
           { text: "Not now", style: "cancel" },
           { text: "Fix them", onPress: () => router.push(KYC_STEP_ROUTES.details as Href) },
+        ]);
+        return;
+      }
+      // A photo no longer on the phone (Timi, 29 Dec 2026): say which, and open its step to take it again.
+      if (error instanceof PhotoGoneError) {
+        const gone = PHOTO_GONE[error.part];
+        Alert.alert(gone.title, gone.message, [
+          { text: "Not now", style: "cancel" },
+          { text: gone.button, onPress: () => router.push(KYC_STEP_ROUTES[gone.step] as Href) },
         ]);
         return;
       }

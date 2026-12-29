@@ -35,6 +35,8 @@ export interface KycPhotoImages {
 export interface KycPhotoSender {
   /** The file as base64. */
   read: (uri: string) => Promise<string>;
+  /** Is the file still on the phone? A read that fails on a file that is gone says which photo (PhotoGoneError). */
+  exists?: (uri: string) => boolean;
   /** Sends one photo; the id the server answered. */
   upload: (part: KycPhotoPart, base64: string) => Promise<string>;
 }
@@ -43,6 +45,34 @@ export interface KycPhotoSender {
 export type SentPhotos = Map<string, string>;
 
 const sentKey = (account: string, part: KycPhotoPart, uri: string) => `${account}\n${part}\n${uri}`;
+
+/**
+ * A photo whose file is no longer on the phone (Timi, 29 Dec 2026: a driver tapped Submit for hours and saw only
+ * "Your application was not sent"; cheap phones clear the app's photo cache). Every tap failed the same way, before
+ * anything was sent. Now the app says which photo to take again.
+ */
+export class PhotoGoneError extends Error {
+  constructor(readonly part: KycPhotoPart, readonly uri: string) {
+    super(`The ${part} photo is no longer on this phone.`);
+    this.name = "PhotoGoneError";
+  }
+}
+
+/** The file read; a failed read of a file that is gone is a PhotoGoneError, anything else as it was. */
+async function readPhoto(sender: Pick<KycPhotoSender, "read" | "exists">, part: KycPhotoPart, uri: string): Promise<string> {
+  try {
+    return await sender.read(uri);
+  } catch (error) {
+    let gone = false;
+    try {
+      gone = sender.exists ? !sender.exists(uri) : false;
+    } catch {
+      gone = false;
+    }
+    if (gone) throw new PhotoGoneError(part, uri);
+    throw error;
+  }
+}
 
 /**
  * Sends each photo that is given, one after the other, never two in memory at
@@ -59,7 +89,7 @@ export async function sendKycPhotos(
     const key = sentKey(account, part, uri);
     const known = sent.get(key);
     if (known) return known;
-    const id = await sender.upload(part, await sender.read(uri));
+    const id = await sender.upload(part, await readPhoto(sender, part, uri));
     sent.set(key, id);
     return id;
   };
@@ -76,11 +106,11 @@ export async function sendKycPhotos(
 }
 
 /** Every photo read at once, as before: only for a server that has no /drivers/kyc/photo. */
-async function everyPhotoAsBase64(photos: KycPhotoUris, read: (uri: string) => Promise<string>): Promise<KycPhotoImages> {
+async function everyPhotoAsBase64(photos: KycPhotoUris, sender: Pick<KycPhotoSender, "read" | "exists">): Promise<KycPhotoImages> {
   const [licenceImage, selfieImage, vehicleImages] = await Promise.all([
-    photos.licence ? read(photos.licence) : undefined,
-    photos.selfie ? read(photos.selfie) : undefined,
-    photos.vehicle ? Promise.all(photos.vehicle.map(read)) : undefined,
+    photos.licence ? readPhoto(sender, "licence", photos.licence) : undefined,
+    photos.selfie ? readPhoto(sender, "selfie", photos.selfie) : undefined,
+    photos.vehicle ? Promise.all(photos.vehicle.map((uri) => readPhoto(sender, "vehicle", uri))) : undefined,
   ]);
   return { licenceImage, selfieImage, vehicleImages };
 }
@@ -110,7 +140,7 @@ export async function sendKycApplication(
   } catch (error) {
     const answer = sender.answerOf(error);
     if (answer && answer.status === 404 && answer.message === "Not found") {
-      fields = await everyPhotoAsBase64(photos, sender.read);
+      fields = await everyPhotoAsBase64(photos, sender);
     } else if (!answer && error instanceof Error && error.message === ACTION_NO_ANSWER_MESSAGE) {
       throw new Error(NO_ANSWER_MESSAGE);
     } else {
