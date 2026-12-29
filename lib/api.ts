@@ -1836,10 +1836,14 @@ export interface DriverQuest {
     paidAt: string | null;
     qualifiedAt: string | null;
     error: string | null;
+    /** FEE_CREDIT: paid as fee credit, not wallet cash (servers before 29 Dec 2026 leave it out: wallet). */
+    kind?: "WALLET" | "FEE_CREDIT" | string;
   };
   popup: {
     shouldShow: boolean;
     dismissedAt: string | null;
+    /** Comes back on every app open until paid; "Maybe Later" hides it until the next open. */
+    everyOpen?: boolean;
   };
 }
 

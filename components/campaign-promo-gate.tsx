@@ -7,13 +7,16 @@ import { CampaignPromoPopup } from '@/components/campaign-promo-popup';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { dismissCampaignPopup, getDriverQuests, type DriverQuest } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { canShowCampaignPopup, campaignPopupStorageKey } from '@/lib/campaign';
+import { canShowCampaignPopup, campaignPopupStorageKey, isNewAppOpen, pickCampaignPopup } from '@/lib/campaign';
 import { useDriverSession } from '@/lib/driver-session';
 
 /**
  * Watches the driver's active campaigns while Home is focused. Anything that
  * looks like a ride or request on screen keeps the promo away, and a dismissal
  * is stored on the device (instant) and on the server (every device).
+ * An every-open quest (Timi, 29 Dec 2026: "anytime they open the app they see
+ * the quest") is only put away until the next open: the app starting, or coming
+ * back after 5 minutes or more away.
  */
 export function CampaignPromoGate() {
   const router = useRouter();
@@ -26,6 +29,7 @@ export function CampaignPromoGate() {
   const [localDismissed, setLocalDismissed] = useState(false);
   const [open, setOpen] = useState(false);
   const loadingRef = useRef(false);
+  const awaySinceRef = useRef<number | null>(null);
 
   const hasActiveRide = Boolean(session.currentRide);
   const hasOffers = session.offers.length > 0 || Object.keys(session.pendingBids).length > 0;
@@ -37,13 +41,20 @@ export function CampaignPromoGate() {
       const token = await getAccessTokenWithRetry(getAccessToken);
       if (!token) return;
       const { quests } = await getDriverQuests({ accessToken: token });
-      const candidate = quests.find((item) => item.popup.shouldShow) ?? null;
+      const showable = quests.filter((item) => item.popup.shouldShow);
+      const stored = new Set<string>();
+      for (const item of showable) {
+        if (item.popup.everyOpen) continue;
+        const local = await AsyncStorage.getItem(campaignPopupStorageKey(item.campaign.slug)).catch(() => null);
+        if (local) stored.add(item.campaign.slug);
+      }
+      // A once-only promo put away on this phone no longer hides the next quest.
+      const candidate = pickCampaignPopup(showable, (slug) => stored.has(slug));
       if (!candidate) {
         setQuest(null);
         return;
       }
-      const local = await AsyncStorage.getItem(campaignPopupStorageKey(candidate.campaign.slug)).catch(() => null);
-      setLocalDismissed(Boolean(local));
+      setLocalDismissed(!candidate.popup.everyOpen && stored.has(candidate.campaign.slug));
       setQuest(candidate);
     } catch {
       // A promo must never show an error over the map; next focus tries again.
@@ -72,7 +83,15 @@ export function CampaignPromoGate() {
     const sub = AppState.addEventListener('change', (state) => {
       const active = state === 'active';
       setAppActive(active);
-      if (active && focused) void load();
+      if (!active) {
+        if (awaySinceRef.current === null) awaySinceRef.current = Date.now();
+        return;
+      }
+      const awayMs = awaySinceRef.current === null ? null : Date.now() - awaySinceRef.current;
+      awaySinceRef.current = null;
+      // Opened again: an every-open quest put away last time may show again (a once-only one stays put away).
+      if (isNewAppOpen(awayMs)) setDismissedSlug(null);
+      if (focused) void load();
     });
     return () => sub.remove();
   }, [focused, load]);
@@ -108,8 +127,11 @@ export function CampaignPromoGate() {
     const campaignSlug = quest.campaign.slug;
     setOpen(false);
     setDismissedSlug(campaignSlug);
-    setLocalDismissed(true);
-    void AsyncStorage.setItem(campaignPopupStorageKey(campaignSlug), new Date().toISOString()).catch(() => {});
+    // Every-open: hidden until the next open only, so nothing is stored on the phone.
+    if (!quest.popup.everyOpen) {
+      setLocalDismissed(true);
+      void AsyncStorage.setItem(campaignPopupStorageKey(campaignSlug), new Date().toISOString()).catch(() => {});
+    }
     try {
       const token = await getAccessTokenWithRetry(getAccessToken);
       if (token) await dismissCampaignPopup({ accessToken: token, slug: campaignSlug });

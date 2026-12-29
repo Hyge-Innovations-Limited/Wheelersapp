@@ -113,3 +113,44 @@ test('popup copy is rendered from server config, with the exact required labels'
   assert.match(api, /\/drivers\/me\/quests/);
   assert.match(api, /popup-dismiss/);
 });
+
+// The online quest (Timi, 29 Dec 2026): popup on every open, fee credit words.
+test('every-open quest: a new open is the app back after 5 minutes away; a quick switch is not', () => {
+  assert.equal(campaign.isNewAppOpen(null), false);
+  assert.equal(campaign.isNewAppOpen(20_000), false);
+  assert.equal(campaign.isNewAppOpen(5 * 60_000 - 1), false);
+  assert.equal(campaign.isNewAppOpen(5 * 60_000), true);
+  assert.equal(campaign.isNewAppOpen(3 * 3_600_000), true);
+});
+
+test('popup pick: every-open ignores the phone\'s stored dismissal; a put-away once-only promo no longer hides the next quest', () => {
+  const genz = { campaign: { slug: 'gen-z-fest' }, popup: { shouldShow: true } };
+  const online = { campaign: { slug: 'online-quest' }, popup: { shouldShow: true, everyOpen: true } };
+  const stored = new Set(['gen-z-fest', 'online-quest']);
+  assert.equal(campaign.pickCampaignPopup([genz, online], (s) => stored.has(s)), online);
+  assert.equal(campaign.pickCampaignPopup([genz, online], () => false), genz);
+  assert.equal(campaign.pickCampaignPopup([{ ...online, popup: { shouldShow: false, everyOpen: true } }], () => false), null);
+  assert.equal(campaign.pickCampaignPopup([genz], (s) => stored.has(s)), null);
+});
+
+test('quest card words: fee credit never says wallet; Gen-Z wording unchanged', () => {
+  const fee = campaign.questRewardWords({ kind: 'FEE_CREDIT', amountNgn: 3000, requiredDays: 7, requiredHours: 6, windowDays: 14 });
+  assert.equal(fee.label, 'Your fee credit');
+  assert.equal(fee.rule, '6h/day on any 7 of 14 days');
+  assert.equal(fee.paid('Tue, Jan 5'), '₦3,000 fee credit added on Tue, Jan 5. It pays your Wheelers fees.');
+  assert.equal(fee.processing, 'You qualified! Your ₦3,000 fee credit is on its way.');
+  for (const text of [fee.label, fee.rule, fee.paid(null), fee.processing, fee.locked]) assert.doesNotMatch(text, /wallet/i);
+  const genz = campaign.questRewardWords({ amountNgn: 3000, requiredDays: 7, requiredHours: 6, windowDays: 7 });
+  assert.equal(genz.label, 'Your bonus');
+  assert.equal(genz.rule, '6h/day for 7 days');
+  assert.equal(genz.paid('Sat, Dec 27'), '₦3,000 was credited to your wallet on Sat, Dec 27.');
+  assert.equal(genz.processing, 'You qualified! Your ₦3,000 bonus is being credited to your wallet.');
+  assert.equal(genz.locked, 'Complete all 7 days to unlock your ₦3,000 bonus automatically. Online time is counted by Wheelers while you are online and ready for rides.');
+});
+
+test('the gate keeps no phone dismissal for every-open quests and clears its in-memory one on a new open', () => {
+  const gate = src('components/campaign-promo-gate.tsx');
+  assert.match(gate, /if \(!quest\.popup\.everyOpen\) \{\s*setLocalDismissed\(true\);\s*void AsyncStorage\.setItem/);
+  assert.match(gate, /if \(isNewAppOpen\(awayMs\)\) setDismissedSlug\(null\);/);
+  assert.match(gate, /pickCampaignPopup\(showable/);
+});

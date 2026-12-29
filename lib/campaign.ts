@@ -74,3 +74,53 @@ export function questDayState(day: string, today: string, qualified: boolean): Q
   if (day < today) return 'missed';
   return 'upcoming';
 }
+
+/** Away this long, coming back counts as opening the app again (an every-open popup shows again). */
+export const CAMPAIGN_REOPEN_AFTER_MS = 5 * 60_000;
+
+/** Back in the foreground after `awayMs` in the background: a new open? */
+export function isNewAppOpen(awayMs: number | null): boolean {
+  return awayMs !== null && awayMs >= CAMPAIGN_REOPEN_AFTER_MS;
+}
+
+/**
+ * The quest whose popup to show: the first the server says to show and this phone has not put away. An every-open
+ * quest is never put away for good; a once-only one is, by the stored dismissal.
+ */
+export function pickCampaignPopup<T extends { campaign: { slug: string }; popup: { shouldShow: boolean; everyOpen?: boolean } }>(
+  quests: T[],
+  locallyDismissed: (slug: string) => boolean,
+): T | null {
+  return quests.find((q) => q.popup.shouldShow && (q.popup.everyOpen || !locallyDismissed(q.campaign.slug))) ?? null;
+}
+
+/** The quest card's reward words: fee credit or wallet cash, and "any 7 of 14" when the window is longer. */
+export function questRewardWords(input: {
+  kind?: string;
+  amountNgn: number;
+  requiredDays: number;
+  requiredHours: number;
+  windowDays: number;
+}): { label: string; rule: string; paid: (day: string | null) => string; processing: string; locked: string } {
+  const amount = formatCampaignNaira(input.amountNgn);
+  const anyDays = input.windowDays > input.requiredDays;
+  const rule = anyDays
+    ? `${input.requiredHours}h/day on any ${input.requiredDays} of ${input.windowDays} days`
+    : `${input.requiredHours}h/day for ${input.requiredDays} days`;
+  if (input.kind === 'FEE_CREDIT') {
+    return {
+      label: 'Your fee credit',
+      rule,
+      paid: (day) => `${amount} fee credit added${day ? ` on ${day}` : ''}. It pays your Wheelers fees.`,
+      processing: `You qualified! Your ${amount} fee credit is on its way.`,
+      locked: `Complete ${anyDays ? 'any ' : 'all '}${input.requiredDays} days to unlock your ${amount} fee credit. Online time counts while you are online and ready for rides.`,
+    };
+  }
+  return {
+    label: 'Your bonus',
+    rule,
+    paid: (day) => `${amount} was credited to your wallet${day ? ` on ${day}` : ''}.`,
+    processing: `You qualified! Your ${amount} bonus is being credited to your wallet.`,
+    locked: `Complete ${anyDays ? 'any' : 'all'} ${input.requiredDays} days to unlock your ${amount} bonus automatically. Online time is counted by Wheelers while you are online and ready for rides.`,
+  };
+}

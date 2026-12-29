@@ -15,6 +15,7 @@ import {
   formatCampaignNaira,
   questDayState,
   questProgressPercent,
+  questRewardWords,
 } from '@/lib/campaign';
 import { toUserMessage } from '@/lib/error-messages';
 import { theme } from '@/theme';
@@ -72,6 +73,13 @@ function QuestCard({ quest }: { quest: DriverQuest }) {
   const today = progress.days.find((day) => day.day === progress.today);
   const todaySeconds = today?.qualifyingSeconds ?? 0;
   const todayPct = progress.targetSeconds > 0 ? Math.min(100, Math.round((todaySeconds / progress.targetSeconds) * 100)) : 0;
+  const words = questRewardWords({
+    kind: reward.kind,
+    amountNgn: campaign.rewardAmountNgn,
+    requiredDays: campaign.requiredDays,
+    requiredHours: campaign.requiredHours,
+    windowDays: progress.days.length,
+  });
   const rewardLabel =
     reward.status === 'PAID'
       ? `${formatCampaignNaira(reward.amountNgn)} paid`
@@ -109,14 +117,14 @@ function QuestCard({ quest }: { quest: DriverQuest }) {
 
         <View style={styles.rewardRow}>
           <View>
-            <AppText variant="caption" color={theme.colors.muted}>Your bonus</AppText>
+            <AppText variant="caption" color={theme.colors.muted}>{words.label}</AppText>
             <AppText variant="metric" color={theme.colors.orange}>
               {formatCampaignNaira(campaign.rewardAmountNgn)}
             </AppText>
           </View>
           <View style={styles.rewardMeta}>
             <AppText variant="bodySmall" color={theme.colors.muted}>
-              {campaign.requiredHours}h/day for {campaign.requiredDays} days
+              {words.rule}
             </AppText>
             <AppText variant="bodySmall" color={theme.colors.muted}>
               {formatCampaignDay(questWindowDay(campaign.startsAt))} – {formatCampaignDay(questWindowDay(campaign.endsAt))}
@@ -162,7 +170,7 @@ function QuestCard({ quest }: { quest: DriverQuest }) {
         <View style={styles.rewardNote}>
           {reward.status === 'PAID' ? (
             <AppText variant="bodySmall" color={theme.colors.green}>
-              {formatCampaignNaira(reward.amountNgn)} was credited to your wallet{reward.paidAt ? ` on ${formatCampaignDay(questWindowDay(reward.paidAt))}` : ''}.
+              {words.paid(reward.paidAt ? formatCampaignDay(questWindowDay(reward.paidAt)) : null)}
             </AppText>
           ) : reward.status === 'FAILED' ? (
             <AppText variant="bodySmall" color={theme.colors.danger}>
@@ -170,11 +178,11 @@ function QuestCard({ quest }: { quest: DriverQuest }) {
             </AppText>
           ) : progress.qualified ? (
             <AppText variant="bodySmall" color={theme.colors.orange}>
-              You qualified! Your {formatCampaignNaira(reward.amountNgn)} bonus is being credited to your wallet.
+              {words.processing}
             </AppText>
           ) : (
             <AppText variant="bodySmall" color={theme.colors.muted}>
-              Complete all {progress.requiredDays} days to unlock your {formatCampaignNaira(campaign.rewardAmountNgn)} bonus automatically. Online time is counted by Wheelers while you are online and ready for rides.
+              {words.locked}
             </AppText>
           )}
         </View>
