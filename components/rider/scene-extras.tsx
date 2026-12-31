@@ -169,7 +169,32 @@ export function EarningCoins({ bottom }: { bottom: number }) {
   );
 }
 
+/** The back door on the car (DriveScene's car, 204 by 100), and where the person walks from and to (their middle). */
+const BACK_DOOR = { left: 52, top: 25, width: 46, height: 44 };
+const WALK_FROM = 236;
+const WALK_TO = BACK_DOOR.left + BACK_DOOR.width / 2;
+/** The person: 20 wide, 70 tall, feet on the ground under the wheels (y 99). */
+const PERSON = { width: 20, height: 70 };
+const SKIN = "#A0673F";
+
 const styles = StyleSheet.create({
+  doorway: { position: "absolute", ...BACK_DOOR, borderRadius: 3, backgroundColor: "#0D0D0D" },
+  backDoor: {
+    position: "absolute",
+    ...BACK_DOOR,
+    transformOrigin: "right",
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: "rgba(0,0,0,0.3)",
+    backgroundColor: theme.colors.orange,
+  },
+  backDoorWindow: { position: "absolute", left: 1, top: 1, width: 42, height: 19, borderTopLeftRadius: 12, backgroundColor: "#2B2B2B" },
+  backDoorHandle: { position: "absolute", left: 32, top: 26, width: 9, height: 3, borderRadius: 1.5, backgroundColor: "rgba(0,0,0,0.35)" },
+  person: { position: "absolute", left: WALK_FROM - PERSON.width / 2, top: 99 - PERSON.height, ...PERSON },
+  personHead: { position: "absolute", left: 2, top: 0, width: 16, height: 16, borderRadius: 8, backgroundColor: SKIN },
+  personBody: { position: "absolute", left: 1, top: 18, width: 18, height: 28, borderRadius: 7, backgroundColor: "#FFF8EC" },
+  personLeg: { position: "absolute", top: 44, width: 6, height: 26, borderRadius: 3, backgroundColor: "#CFC6B8", transformOrigin: "top" },
+  personArm: { position: "absolute", left: 7, top: 20, width: 5, height: 24, borderRadius: 2.5, backgroundColor: SKIN, transformOrigin: "top" },
   talk: { position: "absolute", left: 0, right: 0, alignItems: "center", gap: 8 },
   bubble: {
     flexDirection: "row",
@@ -203,3 +228,82 @@ const styles = StyleSheet.create({
   },
   coinText: { ...theme.typography.label, color: brand.ink },
 });
+
+/**
+ * Someone getting into the car (Timi, 31 Dec 2026: "they see a person trying to enter the car" on Book a Ride):
+ * they walk up from the right, the back door opens, they get in, it shuts; then again. Drawn on the car
+ * (DriveScene `onCar`), in the car's own points, so it moves with the car as it pulls up. `startAfterMs`: once
+ * the car has stopped. For anyone who asked for less motion: standing at the closed door.
+ */
+export function GettingIn({ startAfterMs = 0 }: { startAfterMs?: number }) {
+  const show = useRef(new Animated.Value(0)).current;
+  const walk = useRef(new Animated.Value(0)).current;
+  const door = useRef(new Animated.Value(0)).current;
+  const inside = useRef(new Animated.Value(0)).current;
+  useMotion(
+    () => {
+      const to = (value: Animated.Value, toValue: number, duration: number, easing = Easing.inOut(Easing.quad)) =>
+        Animated.timing(value, { toValue, duration, easing, useNativeDriver: true });
+      return Animated.sequence([
+        Animated.delay(startAfterMs),
+        Animated.loop(
+          Animated.sequence([
+            to(show, 1, 250),
+            to(walk, 1, 1600, Easing.linear),
+            Animated.delay(150),
+            to(door, 1, 260, Easing.out(Easing.cubic)),
+            to(inside, 1, 380, Easing.in(Easing.quad)),
+            to(door, 0, 260, Easing.in(Easing.cubic)),
+            Animated.delay(1400),
+            // Back to the start, unseen, for the next one.
+            Animated.parallel([to(show, 0, 0), to(walk, 0, 0), to(inside, 0, 0)]),
+          ]),
+        ),
+      ]);
+    },
+    () => {
+      show.setValue(1);
+      walk.setValue(1);
+    },
+  );
+
+  // Six strides along the walk: legs and arm swing, the body bobs.
+  const strides = [0, 1 / 12, 3 / 12, 5 / 12, 7 / 12, 9 / 12, 11 / 12, 1];
+  const swing = (degrees: number) =>
+    walk.interpolate({ inputRange: strides, outputRange: strides.map((_, i) => (i === 0 || i === strides.length - 1 ? "0deg" : `${i % 2 ? degrees : -degrees}deg`)) });
+  const bobIn = [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12, 1];
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {/* The back door: dark inside behind it, the door itself swinging out on its front edge. */}
+      <View style={styles.doorway} />
+      <Animated.View
+        style={[
+          styles.backDoor,
+          { transform: [{ perspective: 300 }, { rotateY: door.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-70deg"] }) }] },
+        ]}>
+        <View style={styles.backDoorWindow} />
+        <View style={styles.backDoorHandle} />
+      </Animated.View>
+
+      <Animated.View
+        style={[
+          styles.person,
+          {
+            opacity: Animated.multiply(show, inside.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 1, 0] })),
+            transform: [
+              { translateX: walk.interpolate({ inputRange: [0, 1], outputRange: [0, WALK_TO - WALK_FROM] }) },
+              { translateY: Animated.add(walk.interpolate({ inputRange: bobIn, outputRange: bobIn.map((_, i) => (i % 2 ? -2 : 0)) }), inside.interpolate({ inputRange: [0, 1], outputRange: [0, -8] })) },
+              { scale: inside.interpolate({ inputRange: [0, 1], outputRange: [1, 0.7] }) },
+            ],
+          },
+        ]}>
+        <View style={styles.personHead} />
+        <View style={styles.personBody} />
+        <Animated.View style={[styles.personLeg, { left: 4, transform: [{ rotate: swing(22) }] }]} />
+        <Animated.View style={[styles.personLeg, { left: 10, transform: [{ rotate: swing(-22) }] }]} />
+        <Animated.View style={[styles.personArm, { transform: [{ rotate: swing(-26) }] }]} />
+      </Animated.View>
+    </View>
+  );
+}

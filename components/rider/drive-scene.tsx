@@ -27,6 +27,8 @@ export function DriveScene({
   arrive = false,
   arriveDelay = 0,
   leaving = false,
+  parked = false,
+  onCar,
   children,
 }: {
   height?: number;
@@ -39,6 +41,10 @@ export function DriveScene({
   arriveDelay?: number;
   /** Set to true to send the car off to the right. */
   leaving?: boolean;
+  /** The car comes in and stops: no road going by, no bob. */
+  parked?: boolean;
+  /** Drawn on the car and moving with it, in the car's own 204 by 100 points (a door, someone getting in). */
+  onCar?: React.ReactNode;
   /** Drawn over the scene: a pickup pin, coins, a price. */
   children?: React.ReactNode;
 }) {
@@ -78,7 +84,7 @@ export function DriveScene({
     let cancelled = false;
 
     void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
-      if (cancelled || still) return;
+      if (cancelled || still || parked) return;
       loops = [
         Animated.loop(
           Animated.timing(city, { toValue: 1, duration: 26000, easing: Easing.linear, useNativeDriver: true }),
@@ -100,7 +106,7 @@ export function DriveScene({
       cancelled = true;
       loops.forEach((loop) => loop.stop());
     };
-  }, [bob, city, road]);
+  }, [bob, city, parked, road]);
 
   const roadHeight = 42;
   const tallest = 170;
@@ -164,6 +170,7 @@ export function DriveScene({
           <Circle cx={242} cy={320} fill="#2B2B2B" r={15} />
           <Circle cx={242} cy={320} fill="#FFFFFF" r={7} />
         </Svg>
+        {onCar}
       </Animated.View>
       {children}
     </View>
