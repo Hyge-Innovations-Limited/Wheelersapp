@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Image, Linking, Pressable, StyleSheet, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
 
 import { AppButton } from "@/components/app-button";
@@ -13,32 +12,27 @@ import { theme } from "@/theme";
 import { useDriverOnboarding } from "@/lib/driver-onboarding";
 import { useKycStep } from "@/lib/use-kyc-step";
 
+/**
+ * The licence, by the camera only (Timi, 31 Dec 2026: "let licence be with camera alone, no uploads"): no gallery,
+ * no PDF. A PDF kept in a saved sign-up from before is dropped when it is restored (driver-onboarding), so this asks again.
+ */
 export default function LicenceUploadScreen() {
   const step = useKycStep("licence");
   const responsive = useResponsive();
   const { setLicenceUri, data } = useDriverOnboarding();
   const [imageUri, setImageUri] = useState<string | null>(data.licenceUri);
-  const [fileType, setFileType] = useState<"image" | "pdf">(data.licenceType);
+  // Said no to the camera: without it there is no way on, so say so and offer the phone's settings.
+  const [cameraRefused, setCameraRefused] = useState(false);
 
   const previewHeight = responsive.vh(28, 150, 320);
 
-  async function pickImage() {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.5,
-      allowsEditing: true,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      setImageUri(result.assets[0].uri);
-      setFileType("image");
-      setLicenceUri(result.assets[0].uri, "image");
-    }
-  }
-
   async function takePhoto() {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) return;
+    if (!permission.granted) {
+      setCameraRefused(true);
+      return;
+    }
+    setCameraRefused(false);
 
     const result = await ImagePicker.launchCameraAsync({
       quality: 0.5,
@@ -47,21 +41,7 @@ export default function LicenceUploadScreen() {
 
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
-      setFileType("image");
       setLicenceUri(result.assets[0].uri, "image");
-    }
-  }
-
-  async function pickPdf() {
-    const result = await DocumentPicker.getDocumentAsync({
-      type: "application/pdf",
-      copyToCacheDirectory: true,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      setImageUri(result.assets[0].uri);
-      setFileType("pdf");
-      setLicenceUri(result.assets[0].uri, "pdf");
     }
   }
 
@@ -69,7 +49,7 @@ export default function LicenceUploadScreen() {
     <AppScreen scroll contentStyle={styles.container}>
       <FlowHeader
         title="Driver's Licence"
-        subtitle="Take a photo or upload a PDF of your driver's licence. You will type its details next."
+        subtitle="Take a photo of your driver's licence. You will type its details next."
         showBack
         progress={step.progress}
       />
@@ -80,28 +60,17 @@ export default function LicenceUploadScreen() {
           { marginTop: responsive.isShort ? theme.spacing.lg : theme.spacing.xxl },
         ]}>
         {imageUri ? (
-          <Pressable onPress={pickImage} style={styles.previewWrap}>
+          <Pressable onPress={() => void takePhoto()} style={styles.previewWrap}>
             {/* Preview scales with the viewport so the Continue button stays
                 reachable on a short phone and the card fills a tablet. */}
-            {fileType === "image" ? (
-              <Image
-                source={{ uri: imageUri }}
-                style={[styles.preview, { height: previewHeight }]}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={[styles.pdfPreview, { height: previewHeight }]}>
-                <OnLight>
-                <Ionicons name="document-text" size={responsive.scale(48)} color={theme.colors.orange} />
-                <AppText variant="bodyMedium" color={theme.colors.black} numberOfLines={1}>
-                  PDF uploaded
-                </AppText>
-                </OnLight>
-              </View>
-            )}
+            <Image
+              source={{ uri: imageUri }}
+              style={[styles.preview, { height: previewHeight }]}
+              resizeMode="cover"
+            />
             <View style={styles.changeOverlay}>
               <AppText variant="label" color={theme.colors.white} numberOfLines={1}>
-                Tap to change
+                Tap to take again
               </AppText>
             </View>
           </Pressable>
@@ -109,13 +78,11 @@ export default function LicenceUploadScreen() {
           <View
             style={[
               styles.placeholderArea,
-              // Three choices stack here, so this box needs less padding than
-              // the two-choice ones on the other upload screens.
-              { paddingVertical: responsive.vh(4, 18, 32) },
+              { paddingVertical: responsive.vh(6, 28, 48) },
             ]}>
             <OnLight>
             <Pressable
-              onPress={takePhoto}
+              onPress={() => void takePhoto()}
               style={[styles.captureButton, { minHeight: responsive.scale(44) }]}
               hitSlop={8}>
               <Ionicons name="camera" size={responsive.scale(28)} color={theme.colors.orange} />
@@ -124,33 +91,18 @@ export default function LicenceUploadScreen() {
               </AppText>
             </Pressable>
 
-            <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
-              or
-            </AppText>
-
-            <Pressable
-              onPress={pickImage}
-              style={[styles.galleryButton, { minHeight: responsive.scale(40) }]}
-              hitSlop={8}>
-              <Ionicons name="images-outline" size={responsive.scale(20)} color={theme.colors.muted} />
-              <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
-                Choose from gallery
-              </AppText>
-            </Pressable>
-
-            <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
-              or
-            </AppText>
-
-            <Pressable
-              onPress={pickPdf}
-              style={[styles.galleryButton, { minHeight: responsive.scale(40) }]}
-              hitSlop={8}>
-              <Ionicons name="document-text-outline" size={responsive.scale(20)} color={theme.colors.muted} />
-              <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
-                Upload PDF
-              </AppText>
-            </Pressable>
+            {cameraRefused ? (
+              <>
+                <AppText variant="bodySmall" color={theme.colors.muted} style={styles.center}>
+                  Allow the camera to take your licence photo.
+                </AppText>
+                <Pressable onPress={() => void Linking.openSettings()} style={styles.settingsButton} hitSlop={8}>
+                  <AppText variant="bodySmall" color={theme.colors.orange}>
+                    Open settings
+                  </AppText>
+                </Pressable>
+              </>
+            ) : null}
             </OnLight>
           </View>
         )}
@@ -191,11 +143,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: theme.spacing.sm,
   },
-  galleryButton: {
-    flexDirection: "row",
-    alignItems: "center",
+  center: {
+    textAlign: "center",
+  },
+  settingsButton: {
+    minHeight: 40,
     justifyContent: "center",
-    gap: theme.spacing.xs,
   },
   previewWrap: {
     borderRadius: theme.radius.md,
@@ -206,13 +159,6 @@ const styles = StyleSheet.create({
   },
   preview: {
     width: "100%",
-  },
-  pdfPreview: {
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.orangeLight,
-    gap: theme.spacing.sm,
   },
   changeOverlay: {
     position: "absolute",

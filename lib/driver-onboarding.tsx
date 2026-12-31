@@ -152,7 +152,9 @@ export function DriverOnboardingProvider({ children }: { children: ReactNode }) 
       try {
         owner.current = accountOf(await getStoredLocalAccessToken());
         if (!owner.current) return;
-        const kept = restoreDraft(await AsyncStorage.getItem(DRAFT_KEY), owner.current, Date.now(), fileExists);
+        const saved = restoreDraft(await AsyncStorage.getItem(DRAFT_KEY), owner.current, Date.now(), fileExists);
+        // The licence is a camera photo now (Timi, 31 Dec 2026): a PDF kept from before is asked for again.
+        const kept = saved?.licenceType === 'pdf' ? { ...saved, licenceUri: null, licenceType: 'image' as const } : saved;
         // Only into an untouched form: what they have just done here wins.
         if (live && kept) setData((prev) => (draftHasProgress(prev) ? prev : { ...prev, ...kept }));
       } catch {
