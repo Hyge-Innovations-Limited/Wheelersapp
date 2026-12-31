@@ -1398,6 +1398,8 @@ export async function getRideEstimate(input: {
   pickup: RideEstimateWaypoint;
   destination: RideEstimateWaypoint;
   stops?: RideEstimateWaypoint[];
+  /** "navigation": only the route line for a driver on a trip; the server does not count it as a rider's price check. */
+  purpose?: "navigation";
 }): Promise<RideEstimateResponse> {
   const cacheKey = buildRideEstimateCacheKey(input);
   const cached = rideEstimateCache.get(cacheKey);
@@ -1416,6 +1418,7 @@ export async function getRideEstimate(input: {
       pickup: input.pickup,
       destination: input.destination,
       stops: input.stops ?? [],
+      ...(input.purpose ? { purpose: input.purpose } : {}),
     },
     {
       accessToken: input.accessToken,

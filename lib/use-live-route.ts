@@ -50,6 +50,7 @@ export function useLiveRoute(params: {
           accessToken,
           pickup: { lat: origin.lat, lng: origin.lng, address: 'Current location' },
           destination: target,
+          purpose: 'navigation',
         });
         const line = estimate.route?.coordinates;
         if (line && line.length > 1) {
