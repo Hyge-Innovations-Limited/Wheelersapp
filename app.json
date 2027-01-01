@@ -3,7 +3,7 @@
     "name": "Wheelers",
     "slug": "wheelers",
     "owner": "timmy122",
-    "version": "1.0.9",
+    "version": "1.0.10",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "wheelersapp",
@@ -24,7 +24,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "31"
+      "buildNumber": "32"
     },
     "android": {
       "backgroundColor": "#FEFAEF",
