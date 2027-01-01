@@ -10,7 +10,8 @@ export type PopupIcon = "online" | "location" | "bell" | "battery" | "check" | "
 export type PopupSpec = {
   icon: PopupIcon;
   title: string;
-  body: string;
+  /** Left out: the title alone. */
+  body?: string;
   primary: string;
   /** The quiet second button ("Not now"); left out where the popup must lead on (Apple, before its prompts). */
   secondary?: string;

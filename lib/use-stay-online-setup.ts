@@ -22,12 +22,10 @@ import { askPreciseLocation } from "@/lib/precise-location";
 import { showPopup } from "@/lib/stay-online-popup";
 
 /**
- * Words the location popup must carry: it stands in for the Play "prominent disclosure" before the OS prompt, so it
- * says location, what for, and that it works with the app closed. Said as what the driver gets, not as being
- * watched (Timi, 1 Jan 2027: "don't make it look like Wheelers is tracking them").
+ * The location popup is its title alone (Timi, 1 Jan 2027: "just Get ride requests anytime ... the rest looks like
+ * they wanna track them"). The phone's own prompt that follows carries the purpose string from app.json.
  */
-export const LOCATION_POPUP_TITLE = "Get requests anytime";
-export const LOCATION_POPUP_BODY = "Allow location all the time so ride requests near you reach you, even when the app is closed.";
+export const LOCATION_POPUP_TITLE = "Get ride requests anytime";
 
 /**
  * Stay online setup as small popups, one at a time (Timi, 1 Jan 2027; design "Stay online popups"). In order, only
@@ -68,7 +66,7 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
     let phone = await readPhone();
     if (!phone.locationAlways) {
       shown = true;
-      const go = await showPopup({ icon: "location", title: LOCATION_POPUP_TITLE, body: LOCATION_POPUP_BODY, primary: "Continue", secondary: beforePrompt, step: { at: 2, of } });
+      const go = await showPopup({ icon: "location", title: LOCATION_POPUP_TITLE, primary: "Continue", secondary: beforePrompt, step: { at: 2, of } });
       if (!go) return false;
       await requestBackgroundLocationAccess({ force: true, disclosed: true });
       // Android: approximate was picked, so its own "Use precise location" popup, once, right after this step's
@@ -93,7 +91,7 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
 
     if (!phone.notifications) {
       shown = true;
-      const go = await showPopup({ icon: "bell", title: "Turn on notifications", body: "So ride requests reach you, even with the screen off.", primary: "Continue", secondary: beforePrompt, step: { at: 3, of } });
+      const go = await showPopup({ icon: "bell", title: "Don’t miss a request", body: "Get ride requests as soon as you go online.", primary: "Continue", secondary: beforePrompt, step: { at: 3, of } });
       if (!go) return false;
       await requestNotificationAccess({ force: true, disclosed: true });
       phone = await readPhone();

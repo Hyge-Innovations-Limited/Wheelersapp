@@ -112,7 +112,7 @@ export function StayOnlinePopupHost() {
                 <Icon name={spec.icon} color={ringFg} />
               </View>
               <AppText variant="h1" color={theme.colors.black} style={styles.title} accessibilityRole="header">{spec.title}</AppText>
-              <AppText variant="body" color={theme.colors.muted} style={styles.body}>{spec.body}</AppText>
+              {spec.body ? <AppText variant="body" color={theme.colors.muted} style={styles.body}>{spec.body}</AppText> : null}
               <View style={styles.buttons}>
                 <AppButton title={spec.primary} onPress={() => answer(true)} />
                 {spec.secondary ? (
