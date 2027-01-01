@@ -1,4 +1,5 @@
 import { DRIVER_NEWS_PUSH_TYPES } from './driver-push-quiet';
+import { requestAlwaysOnline } from './always-online-rules';
 
 /**
  * A tapped push -> the screen it is about. One place for every route, driver
@@ -180,6 +181,13 @@ export function routePush(data: Record<string, unknown> | undefined, deps: PushR
   // The verification decision: that screen says what to fix, or moves an approved driver on.
   if (isDriverApp && (data?.type === 'kyc_rejected' || data?.type === 'kyc_approved')) {
     navigate('/driver/onboarding/pending');
+    return;
+  }
+  // Always online (plan 2027-01-01, step 8): the invite opens the Stay online sheet; "Riders are searching" and
+  // "We paused your requests" open Home and go online as a tap (which ends the pause).
+  if (isDriverApp && data?.type === 'auto_online') {
+    requestAlwaysOnline(data.open === 'always_online' ? 'sheet' : 'go_online');
+    navigate('/driver/(tabs)/home');
     return;
   }
   // Driver campaign (Gen-Z Fest, 27 Dec 2026): open the real quest screen.

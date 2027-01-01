@@ -1,0 +1,125 @@
+/**
+ * Always online (plan 2027-01-01, steps 7-8): the rules the app follows. Server state read safely, when the
+ * driver is put online with no tap, the Stay online rows, when the gate blocks, what the server is told,
+ * and the push -> Home request channel.
+ *
+ *   node --test __tests__/always-online.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const dir = mkdtempSync(join(tmpdir(), 'wheelers-always-online-'));
+const bundle = (entry, name, extra = []) => {
+  const out = join(dir, `${name}.cjs`);
+  execFileSync('npx', ['esbuild', join(projectRoot, entry), '--bundle', '--platform=node', '--format=cjs', ...extra, `--outfile=${out}`], { cwd: projectRoot, stdio: 'pipe' });
+  return createRequire(import.meta.url)(out);
+};
+const rules = bundle('lib/always-online-rules.ts', 'rules');
+const intent = bundle('lib/driver-online-intent.ts', 'intent', [`--alias:@react-native-async-storage/async-storage=${join(projectRoot, '__tests__/stubs/async-storage.cjs')}`]);
+// Routing and the channel in one bundle, so the test hears what routePush asks Home for.
+writeFileSync(join(dir, 'routing-entry.ts'), `export * from ${JSON.stringify(join(projectRoot, 'lib/push-routing.ts'))};\nexport { onAlwaysOnlineRequest } from ${JSON.stringify(join(projectRoot, 'lib/always-online-rules.ts'))};\n`);
+const routingOut = join(dir, 'routing.cjs');
+execFileSync('npx', ['esbuild', join(dir, 'routing-entry.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${routingOut}`], { cwd: projectRoot, stdio: 'pipe' });
+const routing = createRequire(import.meta.url)(routingOut);
+
+const NOW = Date.parse('2027-01-02T10:00:00Z');
+const state = (over = {}) => ({ ...rules.OFF_STATE, mode: 'on', enabled: true, ...over });
+
+test('server state: an older server, junk or no answer reads as off', () => {
+  assert.deepEqual(rules.parseAutoOnline(null), rules.OFF_STATE);
+  assert.deepEqual(rules.parseAutoOnline({ error: 'Not found' }), rules.OFF_STATE);
+  assert.equal(rules.parseAutoOnline({ mode: 'ON' }).mode, 'off');
+  const read = rules.parseAutoOnline({ mode: 'shadow', enabled: true, offByDriverAt: 'nonsense', pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true });
+  assert.deepEqual(read, { mode: 'shadow', enabled: true, offByDriverAt: null, pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true });
+});
+
+test('online with no tap: only mode on + Yes + no Go Offline tap + not paused', () => {
+  assert.equal(rules.shouldAutoOnline(state(), NOW), true);
+  assert.equal(rules.shouldAutoOnline(state({ mode: 'shadow' }), NOW), false);
+  assert.equal(rules.shouldAutoOnline(state({ mode: 'off' }), NOW), false);
+  assert.equal(rules.shouldAutoOnline(state({ enabled: false }), NOW), false);
+  assert.equal(rules.shouldAutoOnline(state({ offByDriverAt: '2027-01-02T09:00:00Z' }), NOW), false, 'their Go Offline tap holds');
+  assert.equal(rules.shouldAutoOnline(state({ pausedUntil: '2027-01-02T11:00:00Z' }), NOW), false);
+  assert.equal(rules.shouldAutoOnline(state({ pausedUntil: '2027-01-02T09:59:00Z' }), NOW), true, 'a pause that ended');
+});
+
+test('the gate: shown in shadow and on, blocks only in on', () => {
+  assert.equal(rules.gateShown(state({ mode: 'off' })), false);
+  assert.equal(rules.gateShown(state({ mode: 'shadow' })), true);
+  assert.equal(rules.gateBlocks(state({ mode: 'shadow' })), false);
+  assert.equal(rules.gateBlocks(state({ mode: 'on' })), true);
+});
+
+const phone = (over = {}) => ({
+  platform: 'android', osVersion: '14', brand: 'TECNO', appVersion: '1.0.9', locationAlways: true, locationPrecise: true,
+  notifications: true, batteryUnrestricted: null, backgroundCapable: false, batteryConfirmed: true, backgroundRefreshConfirmed: false, ...over,
+});
+
+test('rows: Android has the battery card, iPhone Background App Refresh; every one must be green', () => {
+  assert.deepEqual(rules.gateRows(phone(), true).map((r) => r.key), ['yes', 'location', 'notifications', 'battery']);
+  assert.deepEqual(rules.gateRows(phone({ platform: 'ios' }), true).map((r) => r.key), ['yes', 'location', 'notifications', 'backgroundRefresh']);
+  assert.equal(rules.gateOpen(rules.gateRows(phone(), true)), true);
+  assert.equal(rules.gateOpen(rules.gateRows(phone(), false)), false, 'no Yes');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ locationPrecise: false }), true)), false, 'approximate location');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ locationAlways: false }), true)), false, 'while using only');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ notifications: false }), true)), false);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryConfirmed: false }), true)), false);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios' }), true)), false, 'Background App Refresh not confirmed');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true }), true)), true);
+});
+
+test('what the server is told: no local confirms; battery unknown (null) in this build; not background capable', () => {
+  const sent = rules.readinessReport(phone());
+  assert.deepEqual(Object.keys(sent).sort(), ['appVersion', 'backgroundCapable', 'batteryUnrestricted', 'brand', 'locationAlways', 'locationPrecise', 'notifications', 'osVersion', 'platform']);
+  assert.equal(sent.batteryUnrestricted, null);
+  assert.equal(sent.backgroundCapable, false);
+});
+
+test('battery steps by maker', () => {
+  assert.match(rules.batterySteps('TECNO'), /Phone Master/);
+  assert.match(rules.batterySteps('Infinix'), /Phone Master/);
+  assert.match(rules.batterySteps('itel'), /App optimization/);
+  assert.match(rules.batterySteps('samsung'), /Never sleeping apps/);
+  assert.match(rules.batterySteps('Redmi'), /Autostart/);
+  assert.match(rules.batterySteps('Google'), /Unrestricted/);
+});
+
+test('remembered online: 12 h for everyone, no limit for an Always online driver', () => {
+  const raw = JSON.stringify({ lat: 6.5, lng: 3.3, at: NOW - 20 * 60 * 60_000 });
+  assert.equal(intent.parseOnlineIntent(raw, NOW), null);
+  assert.deepEqual(intent.parseOnlineIntent(raw, NOW, Number.POSITIVE_INFINITY), { lat: 6.5, lng: 3.3, at: NOW - 20 * 60 * 60_000 });
+});
+
+function run(data) {
+  const nav = [];
+  routing.routePush(data, {
+    isDriverApp: true, navigate: (h) => nav.push(h), requestOpenTripChat: () => false, requestCurrentCall: () => {},
+    liveCallSupported: false, focusDriverOffer: () => {},
+  });
+  return nav;
+}
+
+test('push: the invite opens the sheet, "Riders are searching" / "paused" go online as a tap; kept until Home listens', () => {
+  const heard = [];
+  assert.deepEqual(run({ type: 'auto_online', open: 'always_online' }), ['/driver/(tabs)/home']);
+  const stop = routing.onAlwaysOnlineRequest((r) => heard.push(r));
+  assert.deepEqual(heard, ['sheet'], 'a request made before Home opened is handed over');
+  assert.deepEqual(run({ type: 'auto_online', open: 'driver_home' }), ['/driver/(tabs)/home']);
+  assert.deepEqual(heard, ['sheet', 'go_online']);
+  stop();
+  // The channel itself.
+  const got = [];
+  rules.requestAlwaysOnline('go_online');
+  const off = rules.onAlwaysOnlineRequest((r) => got.push(r));
+  rules.requestAlwaysOnline('sheet');
+  off();
+  rules.requestAlwaysOnline('sheet');
+  assert.deepEqual(got, ['go_online', 'sheet']);
+});

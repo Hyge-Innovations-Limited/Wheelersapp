@@ -22,6 +22,8 @@ import { theme } from '@/theme';
 import { toUserMessage } from '@/lib/error-messages';
 import { getRecordTripsSwitch, microphoneGranted, recorderAvailable, requestMicrophone, setRecordTripsSwitch } from '@/lib/trip-recorder';
 import { confirmRecordingOff } from '@/lib/recording-off-warning';
+import { gateShown } from '@/lib/always-online-rules';
+import { useAlwaysOnline } from '@/lib/use-always-online';
 
 const APP_VERSION = '1.0.0';
 
@@ -184,6 +186,19 @@ export default function DriverSettingsScreen() {
   const { isDark, toggleTheme } = useAppTheme();
   const { session } = useDriverSession();
   const nearbyAlerts = useNearbyAlerts(getAccessToken, session.status !== 'offline');
+  // Always online (plan 2027-01-01, step 8): shown while the server has it (shadow or on).
+  const alwaysOnline = useAlwaysOnline();
+  const [alwaysOnlineBusy, setAlwaysOnlineBusy] = useState(false);
+  const toggleAlwaysOnline = async (next: boolean) => {
+    setAlwaysOnlineBusy(true);
+    try {
+      await alwaysOnline.setEnabled(next);
+    } catch (error) {
+      Alert.alert('Not saved', toUserMessage(error, 'Could not change Always online. Please try again.'));
+    } finally {
+      setAlwaysOnlineBusy(false);
+    }
+  };
   const overlaySetting = useRideOverlaySetting();
   const bubbleSetting = useRideBubbleSetting();
   const responsive = useResponsive();
@@ -499,6 +514,41 @@ export default function DriverSettingsScreen() {
         </View>
       </View>
 
+
+      {/* ── Always online: we put you online when riders near you are searching ── */}
+      {alwaysOnline.state && gateShown(alwaysOnline.state) ? (
+        <View style={styles.section}>
+          <AppText
+            variant="label"
+            color={theme.colors.muted}
+            style={[styles.sectionLabel, { fontSize: responsive.font(10) }]}
+            numberOfLines={1}>
+            ONLINE
+          </AppText>
+          <View style={[styles.card, { backgroundColor: cardBg }]}>
+            <View style={[styles.menuItem, menuItemStyle]}>
+              <View style={[styles.menuIcon, menuIconStyle, { backgroundColor: alwaysOnline.state.enabled ? theme.colors.orangeLight : subtleBg }]}>
+                <AppText variant="label" color={alwaysOnline.state.enabled ? theme.colors.orange : theme.colors.muted}>●</AppText>
+              </View>
+              <View style={styles.menuInfo}>
+                <AppText variant="bodyMedium">Always online</AppText>
+                <AppText variant="bodySmall" color={theme.colors.muted}>
+                  {alwaysOnline.state.enabled
+                    ? 'On — we put you online when riders near you are searching'
+                    : 'Off — you go online yourself'}
+                </AppText>
+              </View>
+              <Switch
+                value={alwaysOnline.state.enabled}
+                onValueChange={(next) => void toggleAlwaysOnline(next)}
+                disabled={alwaysOnlineBusy}
+                trackColor={{ false: theme.colors.borderLight, true: theme.colors.orange }}
+                thumbColor={theme.colors.white}
+              />
+            </View>
+          </View>
+        </View>
+      ) : null}
 
       {/* ── Nearby ride alerts: off-shift location, strictly opt-in ── */}
       {nearbyAlerts.supported ? (

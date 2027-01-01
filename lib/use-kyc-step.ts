@@ -5,6 +5,8 @@ import { ApiError } from "@/lib/api";
 import { PhotoGoneError, type KycPhotoPart } from "@/lib/kyc-photos";
 import { toUserMessage } from "@/lib/error-messages";
 import { useAuth } from "@/lib/auth";
+import { getAccessTokenWithRetry } from "@/lib/access-token";
+import { fetchAutoOnline, gateShown } from "@/lib/always-online";
 import { useDriverOnboarding, type OnboardingData } from "@/lib/driver-onboarding";
 import { KYC_STEP_ROUTES, kycProgress, kycStepLabel, nextKycStep, type KycStep } from "@/lib/kyc-steps";
 
@@ -27,10 +29,19 @@ export function useKycStep(step: KycStep) {
   const fixing = data.fixSteps !== null;
   const next = nextKycStep(step, data.fixSteps);
 
-  async function go(latest?: Partial<OnboardingData>) {
+  async function go(latest?: Partial<OnboardingData>, options?: { stayOnlineDone?: boolean }) {
     if (next) {
       router.push(KYC_STEP_ROUTES[next] as Href);
       return;
+    }
+    // Always online (plan 2027-01-01, step 7): a new application passes "Stay online" before it is sent, while the
+    // server has the feature on (shadow or on). Fixes sent back by a reviewer go straight through.
+    if (!fixing && !options?.stayOnlineDone) {
+      const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
+      if (token && gateShown(await fetchAutoOnline(token))) {
+        router.push("/driver/onboarding/stay-online" as Href);
+        return;
+      }
     }
     try {
       await submit(getAccessToken, latest);

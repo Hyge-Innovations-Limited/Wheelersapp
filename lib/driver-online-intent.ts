@@ -25,22 +25,23 @@ export async function forgetOnline(): Promise<void> {
 }
 
 /** The choice, when there is a fresh one. */
-export async function readOnlineIntent(now: number = Date.now()): Promise<OnlineIntent | null> {
+/** maxAgeMs: Always online drivers pass Infinity (their choice does not run out after a shift). */
+export async function readOnlineIntent(now: number = Date.now(), maxAgeMs: number = ONLINE_INTENT_MAX_AGE_MS): Promise<OnlineIntent | null> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
-    return parseOnlineIntent(raw, now);
+    return parseOnlineIntent(raw, now, maxAgeMs);
   } catch {
     return null;
   }
 }
 
-export function parseOnlineIntent(raw: string | null, now: number): OnlineIntent | null {
+export function parseOnlineIntent(raw: string | null, now: number, maxAgeMs: number = ONLINE_INTENT_MAX_AGE_MS): OnlineIntent | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Partial<OnlineIntent>;
     if (typeof value.lat !== 'number' || typeof value.lng !== 'number' || typeof value.at !== 'number') return null;
     if (!Number.isFinite(value.lat) || !Number.isFinite(value.lng)) return null;
-    if (now - value.at > ONLINE_INTENT_MAX_AGE_MS || value.at > now + 60_000) return null;
+    if (now - value.at > maxAgeMs || value.at > now + 60_000) return null;
     return { lat: value.lat, lng: value.lng, at: value.at };
   } catch {
     return null;

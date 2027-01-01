@@ -29,6 +29,8 @@ import { geoPayload, type ArrivalGeo } from '@/lib/arrival-check';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
+import { OFF_STATE, fetchAutoOnline, gateShown, pausedNow, postManualOffline, postReadiness, readPhone, shouldAutoOnline } from '@/lib/always-online';
+import * as Location from 'expo-location';
 import { cancelAlertFor } from '@/lib/cancel-copy';
 import type { FaceScanAnswer } from '@/lib/driver-face-check';
 import { riderCancelledNotice, showDriverNotice } from '@/lib/driver-notice';
@@ -138,8 +140,11 @@ type DriverSessionContextValue = {
   session: DriverSessionState;
   chatMessages: ChatMessage[];
   error: string | null;
-  goOnline: (lat: number, lng: number) => Promise<void>;
+  /** source 'auto': not a tap (Always online on open); a Go Offline tap or the 2 h pause refuses it. */
+  goOnline: (lat: number, lng: number, options?: { source?: 'auto' }) => Promise<void>;
   goOffline: () => Promise<void>;
+  /** Always online: the server paused this driver (5 requests passed) until then; null when not paused. */
+  autoPausedUntil: string | null;
   acceptRide: (
     rideId: string,
     counterOfferNgn?: number,
@@ -218,6 +223,7 @@ const defaultContext: DriverSessionContextValue = {
   error: null,
   goOnline: async (_lat: number, _lng: number) => { throw new Error('Driver session unavailable.'); },
   goOffline: async () => { throw new Error('Driver session unavailable.'); },
+  autoPausedUntil: null,
   acceptRide: async (_rideId: string, _counterOfferNgn?: number) => { throw new Error('Driver session unavailable.'); },
   bidOnSeat: async () => { throw new Error('Driver session unavailable.'); },
   selectOffer: (_rideId: string) => {},
@@ -244,8 +250,24 @@ const defaultContext: DriverSessionContextValue = {
 
 const DriverSessionContext = createContext<DriverSessionContextValue>(defaultContext);
 
+/** Where the phone last was (Always online on open): a fix up to 10 minutes old, else a quick one, else none. */
+async function lastKnownSpot(): Promise<{ lat: number; lng: number } | null> {
+  try {
+    const granted = (await Location.getForegroundPermissionsAsync()).granted;
+    if (!granted) return null;
+    const fix = (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 }))
+      ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+    return fix ? { lat: fix.coords.latitude, lng: fix.coords.longitude } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function DriverSessionProvider({ children }: { children: ReactNode }) {
   const { user, isReady, getAccessToken } = useAuth();
+  const [autoPausedUntil, setAutoPausedUntil] = useState<string | null>(null);
+  /** A Go Online tap is connecting: the reconnect's automatic re-send waits for the tap's own message. */
+  const manualOnlineRef = useRef(false);
   // Owing Wheelers past the cash limit (lib/top-up-gate.ts): requests still come; a bid opens "Top up your wallet to
   // continue". Read from the wallet the phone already keeps live, so the popup is instant and nothing is sent.
   const { overview: walletOverview } = useWalletOverview();
@@ -380,6 +402,25 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
               : prev,
           );
           emitStartResult({ kind: 'unlocked', rideId: unlockedRideId });
+        }
+        return;
+      }
+
+      // Always online: an automatic online the server refused (the driver tapped Go Offline, or is paused), or the
+      // server pausing them now. Offline here only: nothing is sent, so it is never recorded as their own tap.
+      if ((type === 'error' && (payload.code === 'OFF_BY_DRIVER' || payload.code === 'PAUSED')) || type === 'driver:auto_paused') {
+        shouldMaintainConnectionRef.current = false;
+        wantsOnlineRef.current = false;
+        lastOnlineCoordsRef.current = null;
+        void stopDriverLivenessUpdates().catch(() => undefined);
+        setSession((prev) => (prev.currentRide ? prev : defaultDriverSession));
+        const until = getString(payload.pausedUntil);
+        if (until) setAutoPausedUntil(until);
+        else if (payload.code === 'PAUSED') {
+          void getAccessTokenWithRetry(getAccessToken)
+            .then((token) => (token ? fetchAutoOnline(token) : null))
+            .then((state) => setAutoPausedUntil(state?.pausedUntil ?? null))
+            .catch(() => undefined);
         }
         return;
       }
@@ -540,7 +581,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [markRideEnded],
+    [markRideEnded, getAccessToken],
   );
 
   const scheduleReconnect = useCallback(() => {
@@ -674,8 +715,11 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
                 type: 'driver:gps',
                 payload: { rideId: sessionRef.current.currentRide.rideId, ...lastOnline, timestamp: new Date().toISOString() },
               }));
-            } else {
-              socket.send(JSON.stringify({ type: 'driver:online', payload: { ...lastOnline, groupTrips: true, faceChecks: true } }));
+            } else if (!manualOnlineRef.current) {
+              // Not a tap: a Go Offline tap or the 2 h pause made on the server refuses it (source 'auto').
+              // Skipped while a Go Online tap is connecting: its own (manual) message follows, and an 'auto' one
+              // sent first would be refused for the very Go Offline that tap is undoing.
+              socket.send(JSON.stringify({ type: 'driver:online', payload: { ...lastOnline, groupTrips: true, faceChecks: true, source: 'auto' } }));
             }
           }
           // The gateway also re-sends ride:matched for an assigned ride on
@@ -771,9 +815,15 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [user, recordingDeps, tripRideId]);
 
-  const goOnline = useCallback(async (lat: number, lng: number) => {
-    console.log('[driver-session] goOnline called with', { lat, lng });
+  const goOnline = useCallback(async (lat: number, lng: number, options?: { source?: 'auto' }) => {
+    console.log('[driver-session] goOnline called with', { lat, lng, source: options?.source ?? 'manual' });
     if (blockedForKyc()) return;
+    // Their own Go Online ends the pause on the server; the app forgets it too.
+    const manual = options?.source !== 'auto';
+    if (manual) {
+      setAutoPausedUntil(null);
+      manualOnlineRef.current = true;
+    }
     shouldMaintainConnectionRef.current = true;
     wantsOnlineRef.current = true;
     lastOnlineCoordsRef.current = { lat, lng };
@@ -786,7 +836,11 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       console.log('[driver-session] connected, sending driver:online');
       // groupTrips: this app drives group rides (its group screen, a code per rider): the server may send it one.
       // faceChecks: this app scans the driver's face before a ride (app/driver/face-check.tsx).
-      await sendEnvelope('driver:online', { lat, lng, groupTrips: true, faceChecks: true });
+      try {
+        await sendEnvelope('driver:online', { lat, lng, groupTrips: true, faceChecks: true, ...(manual ? {} : { source: 'auto' }) });
+      } finally {
+        if (manual) manualOnlineRef.current = false;
+      }
       console.log('[driver-session] driver:online sent');
       // The pocket heartbeat: keeps this driver alive in matching when the
       // app backgrounds and the socket dies. Best-effort by design.
@@ -798,6 +852,8 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       setSession((prev) => ({ ...prev, status: prev.currentRide ? prev.status : 'online' }));
       setError(null);
     } catch (err) {
+      // The tap's message never went: the retry's reconnect re-sends as usual.
+      manualOnlineRef.current = false;
       console.log('[driver-session] connection failed, will retry', err instanceof Error ? err.message : String(err));
       scheduleReconnect();
     }
@@ -807,6 +863,11 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     const socket = socketRef.current;
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: 'driver:offline', payload: { reason: 'manual' } }));
+    } else {
+      // No socket: the server still learns it was their own tap (Always online leaves them offline).
+      void getAccessTokenWithRetry(getAccessToken)
+        .then((token) => (token ? postManualOffline(token) : undefined))
+        .catch(() => undefined);
     }
     shouldMaintainConnectionRef.current = false;
     wantsOnlineRef.current = false;
@@ -1118,12 +1179,28 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     if (!isBackendConfigured() || !isReady || !user || onlineRestoredRef.current) return;
     onlineRestoredRef.current = true;
     void (async () => {
-      const intent = await readOnlineIntent();
-      if (!intent || wantsOnlineRef.current) return;
-      console.log('[driver-session] restoring online after the app was closed');
-      await goOnline(intent.lat, intent.lng).catch(() => undefined);
+      // Always online (plan 2027-01-01, step 8): the server's state first. Old server or no network: off.
+      const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
+      const state = token ? await fetchAutoOnline(token) : OFF_STATE;
+      if (token && gateShown(state)) void readPhone().then((phone) => postReadiness(token, phone)).catch(() => undefined);
+      setAutoPausedUntil(pausedNow(state, Date.now()) ? state.pausedUntil : null);
+      const always = shouldAutoOnline(state, Date.now());
+      // A driver who said Yes is not taken off by the 12 h limit on the remembered choice.
+      const intent = await readOnlineIntent(Date.now(), always ? Number.POSITIVE_INFINITY : undefined);
+      if (wantsOnlineRef.current) return;
+      if (intent) {
+        console.log('[driver-session] restoring online after the app was closed');
+        await goOnline(intent.lat, intent.lng, { source: 'auto' }).catch(() => undefined);
+        return;
+      }
+      // Always online: an approved driver who said Yes goes online on open, no tap.
+      if (!always || knownDriverKyc() !== 'APPROVED') return;
+      const spot = await lastKnownSpot();
+      if (!spot || wantsOnlineRef.current) return;
+      console.log('[driver-session] Always online: going online on open');
+      await goOnline(spot.lat, spot.lng, { source: 'auto' }).catch(() => undefined);
     })();
-  }, [isReady, user, goOnline]);
+  }, [isReady, user, goOnline, getAccessToken]);
 
   // A cold start mid-trip: the phone died, the app was killed, the driver
   // reinstalled. The backend still has them on a ride — pick it back up
@@ -1369,6 +1446,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       error,
       goOnline,
       goOffline,
+      autoPausedUntil,
       acceptRide,
       bidOnSeat,
       rejectRide,
@@ -1399,6 +1477,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       error,
       goOnline,
       goOffline,
+      autoPausedUntil,
       acceptRide,
       bidOnSeat,
       rejectRide,
