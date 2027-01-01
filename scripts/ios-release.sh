@@ -43,7 +43,10 @@ eval "$(node -p '
   const e = require("./eas.json").build["production:driver"].env;
   Object.entries(e).map(([k, v]) => `export ${k}=${JSON.stringify(v)}`).join("\n")')"
 
-npx expo prebuild --platform ios
+# --clean: a fresh ios/ every time. Reusing it made the Live Activity plugin add its files again on each run, until
+# pod install failed ("no parent for object Date+toTimerInterval.swift"). Nothing in ios/ is hand-made: signing is
+# written back below.
+npx expo prebuild --platform ios --clean
 python3 - <<PY
 import re
 p = "ios/WheelersDriver.xcodeproj/project.pbxproj"
