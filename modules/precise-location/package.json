@@ -1,0 +1,9 @@
+{
+  "name": "precise-location",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Wheelers",
+  "homepage": "https://wheelersng.com",
+  "description": "iPhone only: asks for precise location with the phone's own popup when the driver picked approximate (lib/precise-location.ts)"
+}

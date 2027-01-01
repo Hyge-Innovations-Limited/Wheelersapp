@@ -18,6 +18,7 @@ import { armWake } from "@/lib/background-wake";
 import { toUserMessage } from "@/lib/error-messages";
 import { useAppLocation } from "@/lib/location";
 import { useAppNotifications } from "@/lib/notifications";
+import { askPreciseLocation } from "@/lib/precise-location";
 import { showPopup } from "@/lib/stay-online-popup";
 
 /**
@@ -69,7 +70,7 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
       if (!go) return false;
       await requestBackgroundLocationAccess({ force: true, disclosed: true });
       // Android: approximate was picked, so its own "Use precise location" popup, once, right after this step's
-      // words. Either answer goes on: precise is never required (iPhone has no popup for it at all).
+      // words. Either answer goes on: precise is never required (iPhone gets its own popup below).
       const fg = await Location.getForegroundPermissionsAsync().catch(() => null);
       if (!ios && fg?.granted && fg.android?.accuracy !== "fine" && fg.canAskAgain) {
         await Location.requestForegroundPermissionsAsync().catch(() => null);
@@ -83,6 +84,10 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
         return false;
       }
     }
+
+    // iPhone with Precise Location off: the phone's own popup, straight after location (store build only; iOS keeps
+    // it until the app closes, so Go Online asks again). Either answer goes on.
+    if (ios) await askPreciseLocation();
 
     if (!phone.notifications) {
       shown = true;

@@ -34,6 +34,7 @@ import { toUserMessage } from '@/lib/error-messages';
 import { gateShown, onAlwaysOnlineRequest } from '@/lib/always-online-rules';
 import { useAlwaysOnline } from '@/lib/use-always-online';
 import { useStayOnlineSetup } from '@/lib/use-stay-online-setup';
+import { askPreciseLocation } from '@/lib/precise-location';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -340,6 +341,9 @@ export default function DriverHomeScreen() {
         // Asked once, ever; after that it lives in Settings.
         setTimeout(() => void nearbyAlerts.offerOnce(), 900);
       } else {
+        // iPhone with Precise Location off: the phone's own popup first (store build;
+        // nothing on older builds). Either answer goes on.
+        await askPreciseLocation();
         // No spot yet: ask the phone now, and if it still has none, say why.
         let spot = currentLocation ? { lat: currentLocation.lat, lng: currentLocation.lng } : null;
         if (!spot) {
