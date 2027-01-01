@@ -1180,6 +1180,7 @@ export function RideSessionProvider({ children }: { children: ReactNode }) {
         offersBeforeAcceptRef.current = null;
         confirmingDriverRef.current = null;
         confirmChecksRef.current = 0;
+        // null for a driver whose app is closed: no message, their offer just leaves the list.
         setError(acceptRefusalText(reason, getString(payload.message)));
         // The driver's price as the server has it now, when it says (a refused 'offer_changed').
         const priceNow = getNumber(payload.counterOfferNgn) ?? getNumber(payload.currentFareNgn);

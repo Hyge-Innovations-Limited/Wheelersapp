@@ -74,9 +74,13 @@ export function canAcceptOffers(ride: { status?: string; bidTimeout?: boolean } 
   return Boolean(ride) && ride!.status === 'bidding' && ride!.bidTimeout !== true;
 }
 
-/** What the rider reads when an accept is turned down, short; the server's own words when it knows more (the amount short). */
-export function acceptRefusalText(reason: string | undefined, message: string | undefined): string {
-  if (reason === 'driver_away') return "That driver's app is closed. Pick another offer.";
+/**
+ * What the rider reads when an accept is turned down, short; the server's own words when it knows more (the amount
+ * short). null: nothing shown. A driver whose app is closed just leaves the list (Timi, 1 Jan 2027: riders need not
+ * see "That driver's app is closed").
+ */
+export function acceptRefusalText(reason: string | undefined, message: string | undefined): string | null {
+  if (reason === 'driver_away') return null;
   if (reason === 'driver_unavailable') return 'That driver is no longer available.';
   if (reason === 'offer_changed') return 'That price changed. Check the offer again.';
   // Another booking attempt holds the ride for a moment: every offer stays.

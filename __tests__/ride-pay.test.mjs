@@ -93,6 +93,8 @@ test('"busy" (another booking attempt held the ride): nobody leaves the list, "T
   assert.equal(acceptRefusalText('busy', undefined), 'Try again.');
   assert.equal(droppedOnRefusal('driver_unavailable', 'a'), 'a', 'a driver who is gone still leaves');
   assert.equal(droppedOnRefusal('driver_away', 'a'), 'a');
+  assert.equal(acceptRefusalText('driver_away', "That driver's app is closed for a moment."), null, 'no message: the offer just leaves');
+  assert.equal(acceptRefusalText('driver_unavailable', undefined), 'That driver is no longer available.');
   assert.equal(droppedOnRefusal('insufficient_funds', 'a'), undefined);
   assert.equal(droppedOnRefusal('offer_changed', 'a'), undefined, 'a changed price stays, at the new price');
 });
