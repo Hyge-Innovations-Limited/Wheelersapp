@@ -28,6 +28,7 @@ export default function CryptoAssetScreen() {
   const { phone } = usePhoneWords();
   const asset = wallet ? assetsOf(wallet.chains, only ?? "all").find((a) => a.coin === coin) : undefined;
   const canSend = Boolean(wallet?.started && phone?.words && phone?.backedUp);
+  const canCash = Boolean(phone?.words && phone?.backedUp);
   // Where Send / Swap start: the network asked for, this coin's own, or (USDC) the network holding the most.
   const main: Chain =
     only ?? (coin === "USDC" ? ([...(asset?.holdings ?? [])].sort((a, b) => (b.ngn ?? 0) - (a.ngn ?? 0))[0]?.chain ?? "base") : HOME[coin]);
@@ -37,6 +38,7 @@ export default function CryptoAssetScreen() {
   // Crypto → naira (1 Jan 2027): Stellar USDC and XLM only.
   const cash = useCashout().data;
   const cashOn = cash?.enabled === true && (coin === "USDC" || coin === "XLM") && (only === undefined || only === "stellar");
+  const swapToNaira = cashOn && cash?.enabled === true && Boolean(cash.wallet) && main === "stellar";
 
   return (
     <RScreen contentStyle={styles.container} scroll>
@@ -58,12 +60,12 @@ export default function CryptoAssetScreen() {
             <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onPress={() => go(`/crypto-wallet/send?coin=${coin}&chain=${main}`)} />
             <ActionCircle icon="arrow-down" label="Receive" onPress={() => go(coin === "USDC" && !only ? "/crypto-wallet/receive" : `/crypto-wallet/receive?chain=${main}`)} />
             <ActionCircle
-              disabled={!canSend}
+              disabled={!(canSend || (swapToNaira && canCash))}
               icon="swap-horizontal"
               label="Swap"
-              onPress={() => go(`/crypto-wallet/${cashOn && cash?.enabled && cash.wallet && main === "stellar" ? "cashout" : "swap"}?from=${coin}&chain=${main}`)}
+              onPress={() => go(!canSend ? `/crypto-wallet/cashout?to=wallet&coin=${coin}` : `/crypto-wallet/${swapToNaira ? "cashout" : "swap"}?from=${coin}&chain=${main}`)}
             />
-            {cashOn ? <ActionCircle disabled={!canSend} icon="cash-outline" label="Withdraw" onPress={() => go(`/crypto-wallet/cashout?to=bank&coin=${coin}`)} /> : null}
+            {cashOn ? <ActionCircle disabled={!canCash} icon="cash-outline" label="Withdraw" onPress={() => go(`/crypto-wallet/cashout?to=bank&coin=${coin}`)} /> : null}
           </View>
 
           {coin === "USDC" && !only ? (

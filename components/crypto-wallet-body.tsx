@@ -139,6 +139,8 @@ export function CryptoWalletBody() {
   }
 
   const canSend = wallet.started && Boolean(phone?.words) && Boolean(phone?.backedUp);
+  // Cash out needs only the words on this phone: it may go before the first $3 deposit (Timi, 1 Jan 2027).
+  const canCash = Boolean(phone?.words) && Boolean(phone?.backedUp);
   const stellar = wallet.chains.find((c) => c.chain === "stellar");
   const needsUsdc = stellar?.exists === true && stellar.usdcReady === false;
 
@@ -185,13 +187,18 @@ export function CryptoWalletBody() {
           <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onInk onPress={() => open(`/crypto-wallet/send${filter === "all" ? "" : `?chain=${filter}`}`)} />
           <ActionCircle icon="arrow-down" label="Receive" onInk onPress={() => open(`/crypto-wallet/receive${filter === "all" ? "" : `?chain=${filter}`}`)} />
           <ActionCircle
-            disabled={!canSend}
+            disabled={!(canSend || (swapToNaira && canCash && (filter === "all" || filter === "stellar")))}
             icon="swap-horizontal"
             label="Swap"
             onInk
-            onPress={() => open(`/crypto-wallet/${swapToNaira && (filter === "all" || filter === "stellar") ? "cashout" : "swap"}${filter === "all" ? "" : `?chain=${filter}`}`)}
+            onPress={() =>
+              open(
+                // Before the first $3 only naira is open, so straight there; after it, Crypto or Naira.
+                !canSend ? "/crypto-wallet/cashout?to=wallet" : `/crypto-wallet/${swapToNaira && (filter === "all" || filter === "stellar") ? "cashout" : "swap"}${filter === "all" ? "" : `?chain=${filter}`}`,
+              )
+            }
           />
-          {cashOn ? <ActionCircle disabled={!canSend} icon="cash-outline" label="Withdraw" onInk onPress={() => open("/crypto-wallet/cashout?to=bank")} /> : null}
+          {cashOn ? <ActionCircle disabled={!canCash} icon="cash-outline" label="Withdraw" onInk onPress={() => open("/crypto-wallet/cashout?to=bank")} /> : null}
         </View>
       </RCard>
 
