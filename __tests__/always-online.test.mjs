@@ -83,28 +83,26 @@ test('the gate: shown in shadow and on, blocks only in on', () => {
 
 const phone = (over = {}) => ({
   platform: 'android', osVersion: '14', brand: 'TECNO', appVersion: '1.0.9', locationAlways: true, locationPrecise: true,
-  notifications: true, batteryUnrestricted: null, lowPowerMode: null, backgroundCapable: false, batteryConfirmed: true, backgroundRefreshConfirmed: false, ...over,
+  notifications: true, batteryUnrestricted: null, lowPowerMode: null, backgroundCapable: false, batteryConfirmed: true, ...over,
 });
 
-test('rows: Android has the battery card, iPhone Background App Refresh; every one must be green', () => {
+test('rows: Android has the battery step, iPhone none (no Background App Refresh step); every one must be green', () => {
   assert.deepEqual(rules.gateRows(phone(), true).map((r) => r.key), ['yes', 'location', 'notifications', 'battery']);
-  assert.deepEqual(rules.gateRows(phone({ platform: 'ios' }), true).map((r) => r.key), ['yes', 'location', 'notifications', 'backgroundRefresh']);
+  assert.deepEqual(rules.gateRows(phone({ platform: 'ios' }), true).map((r) => r.key), ['yes', 'location', 'notifications']);
   assert.equal(rules.gateOpen(rules.gateRows(phone(), true)), true);
   assert.equal(rules.gateOpen(rules.gateRows(phone(), false)), false, 'no Yes');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ locationPrecise: false }), true)), false, 'approximate location');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ locationAlways: false }), true)), false, 'while using only');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ notifications: false }), true)), false);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryConfirmed: false }), true)), false);
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios' }), true)), false, 'Background App Refresh not confirmed');
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true }), true)), true);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', batteryConfirmed: false }), true)), true, 'iPhone: no battery step');
 });
 
 test('Phase 2 battery read: Unrestricted turns green with no Done; a wrong read never locks out; Low Power Mode never blocks', () => {
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: true, batteryConfirmed: false }), true)), true);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: false }), true)), false);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: true }), true)), true, 'Done still passes');
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: true }), true)), true, 'a low phone still goes online');
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: false }), true)), true);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', lowPowerMode: true }), true)), true, 'a low phone still goes online');
   const sent = rules.readinessReport(phone({ batteryUnrestricted: false, batteryConfirmed: true, lowPowerMode: true, backgroundCapable: true }));
   assert.equal(sent.batteryUnrestricted, false, "the phone's answer, not the Done");
   assert.equal(sent.backgroundCapable, true);
@@ -116,15 +114,6 @@ test('what the server is told: no local confirms; battery unknown (null) in this
   assert.deepEqual(Object.keys(sent).sort(), ['appVersion', 'backgroundCapable', 'batteryUnrestricted', 'brand', 'locationAlways', 'locationPrecise', 'notifications', 'osVersion', 'platform']);
   assert.equal(sent.batteryUnrestricted, null);
   assert.equal(sent.backgroundCapable, false);
-});
-
-test('battery steps by maker', () => {
-  assert.match(rules.batterySteps('TECNO'), /Phone Master/);
-  assert.match(rules.batterySteps('Infinix'), /Phone Master/);
-  assert.match(rules.batterySteps('itel'), /App optimization/);
-  assert.match(rules.batterySteps('samsung'), /Never sleeping apps/);
-  assert.match(rules.batterySteps('Redmi'), /Autostart/);
-  assert.match(rules.batterySteps('Google'), /Unrestricted/);
 });
 
 test('remembered online: 12 h for everyone, no limit for an Always online driver', () => {

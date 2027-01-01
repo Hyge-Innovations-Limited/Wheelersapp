@@ -1,8 +1,8 @@
 import { Href, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as Location from 'expo-location';
 import MapView, { Circle, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,9 +31,9 @@ import { theme } from '@/theme';
 import { useMapRevival } from '@/hooks/use-map-revival';
 import { useWalletOverview } from '@/lib/wallet-overview';
 import { toUserMessage } from '@/lib/error-messages';
-import { StayOnlineStep } from '@/components/stay-online-step';
 import { gateShown, onAlwaysOnlineRequest } from '@/lib/always-online-rules';
 import { useAlwaysOnline } from '@/lib/use-always-online';
+import { useStayOnlineSetup } from '@/lib/use-stay-online-setup';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -54,14 +54,21 @@ export default function DriverHomeScreen() {
   // Always online (plan 2027-01-01, step 7): the Stay online sheet, once per app run until it is finished on this
   // phone, and behind Go Online while the server has it on (mustSetUp).
   const alwaysOnline = useAlwaysOnline();
-  const [stayOnlineOpen, setStayOnlineOpen] = useState(false);
+  // The Stay online popups (lib/use-stay-online-setup.ts): once per app run until finished on this phone.
+  const stayOnlineSetup = useStayOnlineSetup();
+  const refreshAlwaysOnline = alwaysOnline.refresh;
+  const runStayOnline = useCallback(async (saidYes: boolean): Promise<boolean> => {
+    const done = await stayOnlineSetup(saidYes);
+    void refreshAlwaysOnline();
+    return done;
+  }, [stayOnlineSetup, refreshAlwaysOnline]);
   const stayOnlineOfferedRef = useRef(false);
   useEffect(() => {
     const state = alwaysOnline.state;
     if (!state || stayOnlineOfferedRef.current || !gateShown(state) || alwaysOnline.setUpOnPhone) return;
     stayOnlineOfferedRef.current = true;
-    setStayOnlineOpen(true);
-  }, [alwaysOnline.state, alwaysOnline.setUpOnPhone]);
+    void runStayOnline(state.enabled);
+  }, [alwaysOnline.state, alwaysOnline.setUpOnPhone, runStayOnline]);
 
   // Every live request. The driver picks one from this list — nothing opens by
   // itself, which is both what a driver expects and what stops the screen
@@ -300,10 +307,10 @@ export default function DriverHomeScreen() {
   const togglingRef = useRef(false);
   const handleToggleOnline = async () => {
     if (togglingRef.current) return;
-    // Always online on at the server and the phone not set up yet: the sheet first (it never blocks again once done).
+    // Always online on at the server and the phone not set up yet: the popups first (they never block again once
+    // done); finished, it goes on online as tapped.
     if (!isOnline && alwaysOnline.mustSetUp) {
-      setStayOnlineOpen(true);
-      return;
+      if (!(await runStayOnline(alwaysOnline.state?.enabled ?? false))) return;
     }
     togglingRef.current = true;
     try {
@@ -371,13 +378,17 @@ export default function DriverHomeScreen() {
     }
   };
 
-  // A tapped Always online push: the invite opens the sheet; "Riders are searching" / "paused" goes online as a tap.
+  // A tapped Always online push: the invite opens the popups; "Riders are searching" / "paused" goes online as a tap.
   const toggleRef = useRef(handleToggleOnline);
   toggleRef.current = handleToggleOnline;
   const isOnlineRef = useRef(isOnline);
   isOnlineRef.current = isOnline;
+  const runStayOnlineRef = useRef(runStayOnline);
+  runStayOnlineRef.current = runStayOnline;
+  const saidYesRef = useRef(false);
+  saidYesRef.current = alwaysOnline.state?.enabled ?? false;
   useEffect(() => onAlwaysOnlineRequest((request) => {
-    if (request === 'sheet') setStayOnlineOpen(true);
+    if (request === 'sheet') void runStayOnlineRef.current(saidYesRef.current);
     else if (!isOnlineRef.current) void toggleRef.current();
   }), []);
   const pausedLabel = autoPausedUntil && Date.parse(autoPausedUntil) > Date.now()
@@ -627,23 +638,6 @@ export default function DriverHomeScreen() {
       </View>
       </OnLight>
       <TopUpSheet />
-      <Modal visible={stayOnlineOpen} animationType="slide" transparent onRequestClose={() => setStayOnlineOpen(false)}>
-        <View style={styles.stayOnlineBackdrop}>
-          <View style={[styles.stayOnlineSheet, { paddingBottom: insets.bottom + theme.spacing.lg }]}>
-            <AppText variant="h2" color={theme.colors.black}>Stay online</AppText>
-            <ScrollView contentContainerStyle={styles.stayOnlineBody}>
-              {alwaysOnline.state ? (
-                <StayOnlineStep
-                  saidYes={alwaysOnline.state.enabled}
-                  doneTitle="Done"
-                  onDone={() => { setStayOnlineOpen(false); void alwaysOnline.refresh(); }}
-                  onSkip={() => setStayOnlineOpen(false)}
-                />
-              ) : null}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
       {/* Gen-Z Fest promo: only on a quiet Home screen, never over a ride or request. */}
       <CampaignPromoGate />
     </View>
@@ -651,17 +645,6 @@ export default function DriverHomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  stayOnlineBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
-  stayOnlineSheet: {
-    maxHeight: '88%',
-    backgroundColor: theme.colors.offWhite,
-    borderTopLeftRadius: theme.radii.xl,
-    borderTopRightRadius: theme.radii.xl,
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.lg,
-    gap: theme.spacing.md,
-  },
-  stayOnlineBody: { gap: theme.spacing.md, paddingBottom: theme.spacing.md },
   screen: {
     flex: 1,
     backgroundColor: theme.colors.mapBase,

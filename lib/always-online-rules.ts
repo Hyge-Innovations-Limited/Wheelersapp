@@ -78,12 +78,11 @@ export type PhoneReadiness = {
   lowPowerMode: boolean | null;
   /** Only a build with the background wake handler (Phase 2) says true. */
   backgroundCapable: boolean;
-  /** The driver tapped "Done" on the battery card (Android) / Background App Refresh card (iPhone). */
+  /** The driver tapped Allow on the battery popup (Android). */
   batteryConfirmed: boolean;
-  backgroundRefreshConfirmed: boolean;
 };
 
-export type GateRowKey = "yes" | "location" | "notifications" | "battery" | "backgroundRefresh";
+export type GateRowKey = "yes" | "location" | "notifications" | "battery";
 export type GateRow = { key: GateRowKey; ok: boolean };
 
 /** Every row the step shows on this phone, and whether it is green. */
@@ -95,10 +94,9 @@ export function gateRows(phone: PhoneReadiness, saidYes: boolean): GateRow[] {
   ];
   // Android: green when the phone says Unrestricted, or the driver tapped Done (the phone's answer misses brand
   // killers like Phone Master, and no driver is locked out by a phone that reads wrong). The server gets the
-  // phone's own answer, never the Done. iPhone: Background App Refresh cannot be read, so Done. Low Power Mode is
-  // not a row: it comes and goes with the battery, and a low phone must still be able to go online (Settings warns).
+  // phone's own answer, never the Allow tap. iPhone has no battery step: Background App Refresh has no prompt (only
+  // Settings), so it was dropped (Timi, 1 Jan 2027); Low Power Mode comes and goes and only shows a Settings warning.
   if (phone.platform === "android") rows.push({ key: "battery", ok: phone.batteryUnrestricted === true || phone.batteryConfirmed });
-  else rows.push({ key: "backgroundRefresh", ok: phone.backgroundRefreshConfirmed });
   return rows;
 }
 
@@ -122,24 +120,6 @@ export function readinessReport(phone: PhoneReadiness): Record<string, unknown> 
   };
 }
 
-/** The battery steps for this phone's maker (Android). */
-export function batterySteps(brand: string): string {
-  const b = brand.toLowerCase();
-  if (b.includes("tecno") || b.includes("infinix")) {
-    return "Settings → Battery → Battery optimization → Wheelers → Don't optimize. Then Phone Master → Auto-start → allow Wheelers.";
-  }
-  if (b.includes("itel")) {
-    return "Settings → Battery → App optimization → Wheelers → Unrestricted. Then Phone Master → Auto-start → allow Wheelers.";
-  }
-  if (b.includes("samsung")) {
-    return "Settings → Battery → Background usage limits → take Wheelers out of Sleeping apps, add it to Never sleeping apps. Battery → Unrestricted.";
-  }
-  if (b.includes("xiaomi") || b.includes("redmi") || b.includes("poco")) {
-    return "Settings → Apps → Wheelers → Autostart on. Battery saver → No restrictions.";
-  }
-  return "Settings → Apps → Wheelers → Battery → Unrestricted, and allow background activity.";
-}
-
 /** Where to go when the phone will not ask for location again. */
 export function locationSettingsPath(platform: "android" | "ios"): string {
   return platform === "ios"
@@ -147,7 +127,6 @@ export function locationSettingsPath(platform: "android" | "ios"): string {
     : "Settings → Apps → Wheelers → Location → Allow all the time, and turn on Use precise location.";
 }
 
-export const BACKGROUND_REFRESH_STEPS = "Settings → General → Background App Refresh → turn on Wheelers. Keep Low Power Mode off while driving.";
 export const WHY_ALWAYS_ONLINE = "Wheelers is new. We put approved drivers online when riders nearby are searching. Turn it off anytime in Settings.";
 
 /** A tap on an Always online push asks Home for the sheet, or for Go Online (as a tap). Kept until Home takes it. */

@@ -33,6 +33,7 @@ import { Text, TextInput } from "react-native";
 
 import { AppLockOverlay, AppLockProvider } from "@/lib/app-lock";
 import { AuthProvider, useAuth } from "@/lib/auth";
+import { StayOnlinePopupHost } from "@/components/stay-online-popup";
 import { LaunchSplash } from "@/components/launch-splash";
 import { OtaUpdatingOverlay } from "@/components/ota-updating";
 import { SessionKeeper } from "@/components/session-keeper";
@@ -95,6 +96,8 @@ export default function RootLayout() {
                     {isDriverApp ? <ThemedLayout /> : <RiderLiveCallHost><ThemedLayout /></RiderLiveCallHost>}
                     <AuthAppLockOverlay />
                     <SessionKeeper />
+                    {/* The Stay online popups (Always online setup), drawn over every screen. */}
+                    {isDriverApp ? <StayOnlinePopupHost /> : null}
                     <WarmCopies />
                     {/* The rider's trip on the lock screen and in the Dynamic Island (iPhone). */}
                     <RiderTripLiveActivity />

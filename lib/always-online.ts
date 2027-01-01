@@ -17,7 +17,6 @@ import { OFF_STATE, parseAutoOnline, readinessReport, type AutoOnlineState, type
 export * from "@/lib/always-online-rules";
 
 const BATTERY_KEY = "wheelers.alwaysOnline.batteryDone";
-const REFRESH_KEY = "wheelers.alwaysOnline.backgroundRefreshDone";
 /** The Stay online sheet was finished once on this phone: it never blocks Go Online again (plan: "never shows again"). */
 const SETUP_KEY = "wheelers.alwaysOnline.setupDone";
 /** An iPhone's "approximate" location is kilometres wide; a precise fix is tens of metres. */
@@ -51,10 +50,6 @@ export async function postReadiness(accessToken: string, phone: PhoneReadiness):
 
 export async function confirmBattery(): Promise<void> {
   await AsyncStorage.setItem(BATTERY_KEY, "1").catch(() => undefined);
-}
-
-export async function confirmBackgroundRefresh(): Promise<void> {
-  await AsyncStorage.setItem(REFRESH_KEY, "1").catch(() => undefined);
 }
 
 type BatteryModule = {
@@ -93,12 +88,11 @@ async function iosPrecise(): Promise<boolean> {
 export async function readPhone(): Promise<PhoneReadiness> {
   const device = appDeviceReport();
   const ios = Platform.OS === "ios";
-  const [fg, bg, notes, battery, refresh, power, capable] = await Promise.all([
+  const [fg, bg, notes, battery, power, capable] = await Promise.all([
     Location.getForegroundPermissionsAsync().catch(() => null),
     Location.getBackgroundPermissionsAsync().catch(() => null),
     Notifications.getPermissionsAsync().catch(() => null),
     AsyncStorage.getItem(BATTERY_KEY).catch(() => null),
-    AsyncStorage.getItem(REFRESH_KEY).catch(() => null),
     readBattery(ios),
     wakeCapable().catch(() => false),
   ]);
@@ -116,7 +110,6 @@ export async function readPhone(): Promise<PhoneReadiness> {
     lowPowerMode: power.lowPower,
     backgroundCapable: capable,
     batteryConfirmed: battery === "1",
-    backgroundRefreshConfirmed: refresh === "1",
   };
 }
 

@@ -67,7 +67,8 @@ type NotificationsContextValue = {
   notifications: AppNotification[];
   unreadCount: number;
   permissionGranted: boolean;
-  requestNotificationAccess: () => Promise<void>;
+  /** force: ask again after "Not now" (Android). disclosed: the caller's popup already said why; straight to the OS prompt. */
+  requestNotificationAccess: (options?: { force?: boolean; disclosed?: boolean }) => Promise<void>;
   refreshNotifications: () => Promise<void>;
   markAllRead: () => Promise<void>;
 };
@@ -167,7 +168,7 @@ export function AppNotificationsProvider({ children }: { children: ReactNode }) 
     );
   }, [getAccessToken, isReady, user]);
 
-  const requestNotificationAccess = useCallback(async (): Promise<void> => {
+  const requestNotificationAccess = useCallback(async (options?: { force?: boolean; disclosed?: boolean }): Promise<void> => {
     if (!isReady || !user || !isBackendConfigured()) {
       return;
     }
@@ -177,14 +178,14 @@ export function AppNotificationsProvider({ children }: { children: ReactNode }) 
       let finalPermissions = existingPermissions;
       if (!existingPermissions.granted) {
         // iOS remembers the answer in its own prompt; "declined here" only exists on Android.
-        const declined = Platform.OS === "ios" ? null : await AsyncStorage.getItem(NOTIFICATION_DISCLOSURE_DECLINED_KEY);
+        const declined = Platform.OS === "ios" || options?.force || options?.disclosed ? null : await AsyncStorage.getItem(NOTIFICATION_DISCLOSURE_DECLINED_KEY);
         if (declined) {
           setPermissionGranted(false);
           return;
         }
         // Disclosure first, OS prompt only after an explicit "Continue".
         const accepted = existingPermissions.canAskAgain
-          ? await showNotificationDisclosure()
+          ? (options?.disclosed ? true : await showNotificationDisclosure())
           : false;
         if (!accepted) {
           if (existingPermissions.canAskAgain) {

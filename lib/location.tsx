@@ -53,6 +53,11 @@ type RequestBackgroundOptions = {
    * automatic prompts.
    */
   force?: boolean;
+  /**
+   * The caller already showed the disclosure words and the driver tapped to go on (the Stay online popup says
+   * what is collected, why, and that it runs with the app closed): go straight to the OS prompt.
+   */
+  disclosed?: boolean;
 };
 
 type LocationContextValue = {
@@ -60,7 +65,7 @@ type LocationContextValue = {
   backgroundGranted: boolean;
   currentLocation: AppLocation | null;
   error: string | null;
-  requestLocationAccess: (options?: { force?: boolean }) => Promise<void>;
+  requestLocationAccess: (options?: { force?: boolean; disclosed?: boolean }) => Promise<void>;
   requestBackgroundLocationAccess: (options?: RequestBackgroundOptions) => Promise<void>;
   refreshLocation: () => Promise<void>;
   /** Where the phone is right now, for Go Online: a recent last-known spot, else a fresh one (up to 12 s), else why not. */
@@ -430,7 +435,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     }
   }, [updateCurrentLocation]);
 
-  const requestLocationAccess = useCallback(async (options?: { force?: boolean }): Promise<void> => {
+  const requestLocationAccess = useCallback(async (options?: { force?: boolean; disclosed?: boolean }): Promise<void> => {
     try {
       const foreground = await Location.getForegroundPermissionsAsync();
       let foregroundResult = foreground;
@@ -439,7 +444,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         // an in-app disclosure with an affirmative action. This used to fire
         // the prompt cold on first mount — the exact reason the app was
         // rejected ("Inadequate Prominent Disclosure").
-        if (!options?.force && DISCLOSURE_CAN_BE_DECLINED) {
+        if (!options?.force && !options?.disclosed && DISCLOSURE_CAN_BE_DECLINED) {
           const declined = await AsyncStorage.getItem(FOREGROUND_DISCLOSURE_DECLINED_KEY);
           if (declined) {
             setPermissionState("denied");
@@ -447,7 +452,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
             return;
           }
         }
-        if (foreground.canAskAgain) {
+        if (foreground.canAskAgain && !options?.disclosed) {
           const accepted = await showDisclosure("foreground");
           if (!accepted && DISCLOSURE_CAN_BE_DECLINED) {
             await AsyncStorage.setItem(FOREGROUND_DISCLOSURE_DECLINED_KEY, "1");
@@ -486,7 +491,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       try {
         const foreground = await Location.getForegroundPermissionsAsync();
         if (!foreground.granted) {
-          await requestLocationAccess();
+          await requestLocationAccess(options?.disclosed ? { force: true, disclosed: true } : undefined);
         }
 
         const refreshedForeground = await Location.getForegroundPermissionsAsync();
@@ -508,7 +513,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        if (!options?.force && DISCLOSURE_CAN_BE_DECLINED) {
+        if (!options?.force && !options?.disclosed && DISCLOSURE_CAN_BE_DECLINED) {
           const declined = await AsyncStorage.getItem(BACKGROUND_DISCLOSURE_DECLINED_KEY);
           if (declined) {
             setBackgroundGranted(false);
@@ -517,7 +522,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         }
 
         // Prominent disclosure MUST precede the runtime permission prompt.
-        const accepted = await showBackgroundDisclosure();
+        const accepted = options?.disclosed ? true : await showBackgroundDisclosure();
         if (!accepted && DISCLOSURE_CAN_BE_DECLINED) {
           await AsyncStorage.setItem(BACKGROUND_DISCLOSURE_DECLINED_KEY, "1");
           setBackgroundGranted(false);

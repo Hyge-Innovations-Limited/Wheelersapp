@@ -7,7 +7,8 @@ import { PhotoGoneError, type KycPhotoPart } from "@/lib/kyc-photos";
 import { toUserMessage } from "@/lib/error-messages";
 import { useAuth } from "@/lib/auth";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
-import { fetchAutoOnline, gateShown } from "@/lib/always-online";
+import { fetchAutoOnline, gateBlocks, gateShown } from "@/lib/always-online";
+import { useStayOnlineSetup } from "@/lib/use-stay-online-setup";
 import { useDriverOnboarding, type OnboardingData } from "@/lib/driver-onboarding";
 import { KYC_STEP_ROUTES, kycProgress, kycStepLabel, nextKycStep, type KycStep } from "@/lib/kyc-steps";
 
@@ -32,29 +33,30 @@ export function useKycStep(step: KycStep) {
   // The Always online check before sending can take a few seconds: one at a time, with the button busy.
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
+  const stayOnlineSetup = useStayOnlineSetup();
 
-  async function go(latest?: Partial<OnboardingData>, options?: { stayOnlineDone?: boolean }) {
+  async function go(latest?: Partial<OnboardingData>) {
     if (next) {
       router.push(KYC_STEP_ROUTES[next] as Href);
       return;
     }
-    // Always online (plan 2027-01-01, step 7): a new application passes "Stay online" before it is sent, while the
-    // server has the feature on (shadow or on). Fixes sent back by a reviewer go straight through.
-    if (!fixing && !options?.stayOnlineDone) {
+    // Always online (plan 2027-01-01, step 7): a new application passes the Stay online popups before it is sent,
+    // while the server has the feature on (shadow or on). With it on, the application waits until they are done; in
+    // shadow "Not now" still sends it. Fixes sent back by a reviewer go straight through.
+    if (!fixing) {
       if (checkingRef.current || submitting) return;
       checkingRef.current = true;
       setChecking(true);
-      let showStayOnline = false;
       try {
         const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
-        showStayOnline = token !== null && gateShown(await fetchAutoOnline(token));
+        const state = token ? await fetchAutoOnline(token) : null;
+        if (state && gateShown(state)) {
+          const done = await stayOnlineSetup(state.enabled);
+          if (!done && gateBlocks(state)) return;
+        }
       } finally {
         checkingRef.current = false;
         setChecking(false);
-      }
-      if (showStayOnline) {
-        router.push("/driver/onboarding/stay-online" as Href);
-        return;
       }
     }
     try {
