@@ -181,3 +181,16 @@ function pushData(p: Record<string, unknown>): Record<string, unknown> | null {
   }
   return null;
 }
+
+/**
+ * Always online is on for this driver right now (mode on, said Yes): Go Offline does not take them off (Timi,
+ * 1 Jan 2027, option C: bring them back straight away; only turning it off in Settings stops it). Kept by whoever
+ * last read the server (Home, Settings, the open-app check), read by the Go Offline buttons.
+ */
+let alwaysOnKnown = false;
+export function noteAlwaysOn(on: boolean): void {
+  alwaysOnKnown = on;
+}
+export function alwaysOnNow(): boolean {
+  return alwaysOnKnown;
+}

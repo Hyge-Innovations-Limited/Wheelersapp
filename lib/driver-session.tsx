@@ -30,7 +30,7 @@ import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
 import { armWake, disarmWake, onWokeOnline } from '@/lib/background-wake';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
-import { OFF_STATE, fetchAutoOnline, gateShown, pausedNow, postManualOffline, postReadiness, readPhone, shouldAutoOnline } from '@/lib/always-online';
+import { OFF_STATE, fetchAutoOnline, gateShown, noteAlwaysOn, pausedNow, postManualOffline, postReadiness, readPhone, shouldAutoOnline } from '@/lib/always-online';
 import * as Location from 'expo-location';
 import { cancelAlertFor } from '@/lib/cancel-copy';
 import type { FaceScanAnswer } from '@/lib/driver-face-check';
@@ -1193,6 +1193,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       // Always online (plan 2027-01-01, step 8): the server's state. Old server or no network: off.
       const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
       const state = token ? await fetchAutoOnline(token) : OFF_STATE;
+      if (token) noteAlwaysOn(state.mode === 'on' && state.enabled);
       if (token && gateShown(state)) void readPhone().then((phone) => postReadiness(token, phone)).catch(() => undefined);
       // Background wakes (Phase 2 build): armed while they said Yes, with this open's fresh token; off otherwise.
       // No answer from the server reads as off, so it is only disarmed on a real answer.

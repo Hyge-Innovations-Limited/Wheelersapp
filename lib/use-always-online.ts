@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { getAccessTokenWithRetry } from "@/lib/access-token";
-import { fetchAutoOnline, gateBlocks, saveAutoOnline, setupDone, type AutoOnlineState } from "@/lib/always-online";
+import { fetchAutoOnline, gateBlocks, noteAlwaysOn, saveAutoOnline, setupDone, type AutoOnlineState } from "@/lib/always-online";
 import { armWake, disarmWake } from "@/lib/background-wake";
 import { useAuth } from "@/lib/auth";
 
@@ -20,6 +20,7 @@ export function useAlwaysOnline() {
     const [read, finished] = await Promise.all([fetchAutoOnline(token), setupDone()]);
     setState(read);
     setDone(finished);
+    noteAlwaysOn(read.mode === "on" && read.enabled);
     return read;
   }, [getAccessToken]);
 

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,12 +16,11 @@ import { fileURLToPath } from 'node:url';
 const projectRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'wheelers-go-offline-'));
 const stub = join(projectRoot, '__tests__/stubs/react-native-alert.cjs');
-const bundle = (entry, name, extra = []) => {
-  const out = join(dir, `${name}.cjs`);
-  execFileSync('npx', ['esbuild', join(projectRoot, entry), '--bundle', '--platform=node', '--format=cjs', ...extra, `--outfile=${out}`], { cwd: projectRoot, stdio: 'pipe' });
-  return createRequire(import.meta.url)(out);
-};
-const { confirmGoOffline } = bundle('lib/go-offline-confirm.ts', 'confirm', [`--alias:react-native=${stub}`]);
+// One bundle for both, so the test flips the same Always online flag the helper reads.
+writeFileSync(join(dir, 'entry.ts'), `export * from ${JSON.stringify(join(projectRoot, 'lib/go-offline-confirm.ts'))};\nexport { noteAlwaysOn } from ${JSON.stringify(join(projectRoot, 'lib/always-online-rules.ts'))};\n`);
+const entryOut = join(dir, 'confirm.cjs');
+execFileSync('npx', ['esbuild', join(dir, 'entry.ts'), '--bundle', '--platform=node', '--format=cjs', `--alias:react-native=${stub}`, `--outfile=${entryOut}`], { cwd: projectRoot, stdio: 'pipe' });
+const { confirmGoOffline, noteAlwaysOn } = createRequire(import.meta.url)(entryOut);
 const calls = (globalThis.__alertCalls ??= []);
 
 const tap = (label) => {
@@ -47,4 +46,24 @@ test('closing the question (back button, tap outside) stays online', async () =>
   const closed = confirmGoOffline();
   calls.at(-1)[3].onDismiss();
   assert.equal(await closed, false);
+});
+
+test('Always online on: never offline; told so, with Settings', async () => {
+  noteAlwaysOn(true);
+  try {
+    let opened = false;
+    const ok = confirmGoOffline({ onSettings: () => { opened = true; } });
+    const [title, body, buttons] = calls.at(-1);
+    assert.equal(title, 'Always online is on');
+    assert.match(body, /turn off Always online in Settings/);
+    assert.deepEqual(buttons.map((b) => b.text), ['OK', 'Settings']);
+    tap('Settings');
+    assert.equal(await ok, false);
+    assert.equal(opened, true);
+    const dismissed = confirmGoOffline();
+    tap('OK');
+    assert.equal(await dismissed, false);
+  } finally {
+    noteAlwaysOn(false);
+  }
 });

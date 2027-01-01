@@ -120,7 +120,7 @@ export default function DriverDashboardScreen() {
     togglingRef.current = true;
     try {
       if (isOnline) {
-        if (!(await confirmGoOffline())) return;
+        if (!(await confirmGoOffline({ onSettings: () => router.push('/driver/(tabs)/settings' as Href) }))) return;
         await goOffline();
       } else {
         console.log('[dashboard] going online, currentLocation:', currentLocation);

@@ -84,7 +84,7 @@ export default function DriverPayoutScreen() {
   };
 
   const handleGoOffline = async () => {
-    if (!(await confirmGoOffline())) return;
+    if (!(await confirmGoOffline({ onSettings: () => router.push('/driver/(tabs)/settings' as Href) }))) return;
     await goOffline();
     router.replace('/driver/(tabs)/home' as Href);
   };
