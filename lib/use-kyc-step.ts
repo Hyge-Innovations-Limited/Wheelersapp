@@ -1,4 +1,5 @@
 import { useRouter, type Href } from "expo-router";
+import { useRef, useState } from "react";
 import { Alert } from "react-native";
 
 import { ApiError } from "@/lib/api";
@@ -28,6 +29,9 @@ export function useKycStep(step: KycStep) {
   const { data, submit, submitting } = useDriverOnboarding();
   const fixing = data.fixSteps !== null;
   const next = nextKycStep(step, data.fixSteps);
+  // The Always online check before sending can take a few seconds: one at a time, with the button busy.
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
 
   async function go(latest?: Partial<OnboardingData>, options?: { stayOnlineDone?: boolean }) {
     if (next) {
@@ -37,8 +41,18 @@ export function useKycStep(step: KycStep) {
     // Always online (plan 2027-01-01, step 7): a new application passes "Stay online" before it is sent, while the
     // server has the feature on (shadow or on). Fixes sent back by a reviewer go straight through.
     if (!fixing && !options?.stayOnlineDone) {
-      const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
-      if (token && gateShown(await fetchAutoOnline(token))) {
+      if (checkingRef.current || submitting) return;
+      checkingRef.current = true;
+      setChecking(true);
+      let showStayOnline = false;
+      try {
+        const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
+        showStayOnline = token !== null && gateShown(await fetchAutoOnline(token));
+      } finally {
+        checkingRef.current = false;
+        setChecking(false);
+      }
+      if (showStayOnline) {
         router.push("/driver/onboarding/stay-online" as Href);
         return;
       }
@@ -77,7 +91,7 @@ export function useKycStep(step: KycStep) {
   return {
     go,
     fixing,
-    submitting,
+    submitting: submitting || checking,
     isLast: next === null,
     progress: { ...kycProgress(step, data.fixSteps), label: kycStepLabel(step, data.fixSteps) },
     buttonTitle: next ? "Continue" : fixing ? "Send for review" : "Submit for review",

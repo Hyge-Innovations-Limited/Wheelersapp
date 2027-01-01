@@ -99,11 +99,11 @@ test('rows: Android has the battery card, iPhone Background App Refresh; every o
   assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true }), true)), true);
 });
 
-test('Phase 2 battery read: Unrestricted turns green with no Done; a wrong read never locks out; Low Power Mode on is red', () => {
+test('Phase 2 battery read: Unrestricted turns green with no Done; a wrong read never locks out; Low Power Mode never blocks', () => {
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: true, batteryConfirmed: false }), true)), true);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: false }), true)), false);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: true }), true)), true, 'Done still passes');
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: true }), true)), false);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: true }), true)), true, 'a low phone still goes online');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: false }), true)), true);
   const sent = rules.readinessReport(phone({ batteryUnrestricted: false, batteryConfirmed: true, lowPowerMode: true, backgroundCapable: true }));
   assert.equal(sent.batteryUnrestricted, false, "the phone's answer, not the Done");

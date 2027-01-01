@@ -1180,7 +1180,14 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     if (!isBackendConfigured() || !isReady || !user || onlineRestoredRef.current) return;
     onlineRestoredRef.current = true;
     void (async () => {
-      // Always online (plan 2027-01-01, step 8): the server's state first. Old server or no network: off.
+      // Online when the app was closed (the last 12 h): back online at once, as before Always online existed;
+      // the server's Always online state is read alongside, never in front of it.
+      const recent = await readOnlineIntent();
+      if (recent && !wantsOnlineRef.current) {
+        console.log('[driver-session] restoring online after the app was closed');
+        void goOnline(recent.lat, recent.lng, { source: 'auto' }).catch(() => undefined);
+      }
+      // Always online (plan 2027-01-01, step 8): the server's state. Old server or no network: off.
       const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
       const state = token ? await fetchAutoOnline(token) : OFF_STATE;
       if (token && gateShown(state)) void readPhone().then((phone) => postReadiness(token, phone)).catch(() => undefined);
@@ -1190,8 +1197,9 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       else if (token && state.mode !== 'off' && !state.enabled) void disarmWake();
       setAutoPausedUntil(pausedNow(state, Date.now()) ? state.pausedUntil : null);
       const always = shouldAutoOnline(state, Date.now());
+      if (recent) return;
       // A driver who said Yes is not taken off by the 12 h limit on the remembered choice.
-      const intent = await readOnlineIntent(Date.now(), always ? Number.POSITIVE_INFINITY : undefined);
+      const intent = always ? await readOnlineIntent(Date.now(), Number.POSITIVE_INFINITY) : null;
       if (wantsOnlineRef.current) return;
       if (intent) {
         console.log('[driver-session] restoring online after the app was closed');
@@ -1208,7 +1216,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   }, [isReady, user, goOnline, getAccessToken]);
 
   // A background wake put the driver online while this app was alive behind another one: the session follows,
-  // so opening it shows Online with requests coming. The server already has them online (no double publish).
+  // so opening it shows Online with requests coming (the server already has them online; a second online is harmless).
   useEffect(() => {
     return onWokeOnline((spot) => {
       if (wantsOnlineRef.current) return;

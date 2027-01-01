@@ -95,10 +95,10 @@ export function gateRows(phone: PhoneReadiness, saidYes: boolean): GateRow[] {
   ];
   // Android: green when the phone says Unrestricted, or the driver tapped Done (the phone's answer misses brand
   // killers like Phone Master, and no driver is locked out by a phone that reads wrong). The server gets the
-  // phone's own answer, never the Done. iPhone: Background App Refresh cannot be read, so Done; Low Power Mode on
-  // (read in a Phase 2 build) turns it red again.
+  // phone's own answer, never the Done. iPhone: Background App Refresh cannot be read, so Done. Low Power Mode is
+  // not a row: it comes and goes with the battery, and a low phone must still be able to go online (Settings warns).
   if (phone.platform === "android") rows.push({ key: "battery", ok: phone.batteryUnrestricted === true || phone.batteryConfirmed });
-  else rows.push({ key: "backgroundRefresh", ok: phone.backgroundRefreshConfirmed && phone.lowPowerMode !== true });
+  else rows.push({ key: "backgroundRefresh", ok: phone.backgroundRefreshConfirmed });
   return rows;
 }
 
