@@ -1182,10 +1182,13 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     void (async () => {
       // Online when the app was closed (the last 12 h): back online at once, as before Always online existed;
       // the server's Always online state is read alongside, never in front of it.
+      // Put online by the app, not a tap: say so, or the big button reads Go Offline and gets tapped from habit
+      // (Timi, 1 Jan 2027: most shifts ended by a Go Offline tap within 2 minutes).
+      const sayOnline = () => { if (wantsOnlineRef.current) showDriverNotice("You're online", 'good'); };
       const recent = await readOnlineIntent();
       if (recent && !wantsOnlineRef.current) {
         console.log('[driver-session] restoring online after the app was closed');
-        void goOnline(recent.lat, recent.lng, { source: 'auto' }).catch(() => undefined);
+        void goOnline(recent.lat, recent.lng, { source: 'auto' }).then(sayOnline).catch(() => undefined);
       }
       // Always online (plan 2027-01-01, step 8): the server's state. Old server or no network: off.
       const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
@@ -1203,7 +1206,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       if (wantsOnlineRef.current) return;
       if (intent) {
         console.log('[driver-session] restoring online after the app was closed');
-        await goOnline(intent.lat, intent.lng, { source: 'auto' }).catch(() => undefined);
+        await goOnline(intent.lat, intent.lng, { source: 'auto' }).then(sayOnline).catch(() => undefined);
         return;
       }
       // Always online: an approved driver who said Yes goes online on open, no tap.
@@ -1211,7 +1214,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       const spot = await lastKnownSpot();
       if (!spot || wantsOnlineRef.current) return;
       console.log('[driver-session] Always online: going online on open');
-      await goOnline(spot.lat, spot.lng, { source: 'auto' }).catch(() => undefined);
+      await goOnline(spot.lat, spot.lng, { source: 'auto' }).then(sayOnline).catch(() => undefined);
     })();
   }, [isReady, user, goOnline, getAccessToken]);
 

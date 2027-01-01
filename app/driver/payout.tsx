@@ -16,6 +16,7 @@ import { useDriverSession } from '@/lib/driver-session';
 import { useResponsive } from '@/lib/responsive';
 import { cashPayout } from '@/lib/cash';
 import { commissionPercentOf, pricingVersionOf, rideFees } from '@/lib/ride-fees';
+import { confirmGoOffline } from '@/lib/go-offline-confirm';
 import { theme } from '@/theme';
 
 
@@ -83,6 +84,7 @@ export default function DriverPayoutScreen() {
   };
 
   const handleGoOffline = async () => {
+    if (!(await confirmGoOffline())) return;
     await goOffline();
     router.replace('/driver/(tabs)/home' as Href);
   };

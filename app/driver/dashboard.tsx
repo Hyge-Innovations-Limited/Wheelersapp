@@ -22,6 +22,7 @@ import { useAppNotifications } from '@/lib/notifications';
 import { useResponsive } from '@/lib/responsive';
 import { askMicrophoneOnce } from '@/lib/trip-recorder';
 import { useWalletOverview } from '@/lib/wallet-overview';
+import { confirmGoOffline } from '@/lib/go-offline-confirm';
 import { theme } from '@/theme';
 
 function formatNgn(amount: number): string {
@@ -119,6 +120,7 @@ export default function DriverDashboardScreen() {
     togglingRef.current = true;
     try {
       if (isOnline) {
+        if (!(await confirmGoOffline())) return;
         await goOffline();
       } else {
         console.log('[dashboard] going online, currentLocation:', currentLocation);

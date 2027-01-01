@@ -29,7 +29,7 @@ export function DriverNoticeBanner() {
         accessibilityLiveRegion="polite"
         style={styles.pill}
       >
-        <View style={styles.dot} />
+        <View style={[styles.dot, notice.tone === 'good' && styles.dotGood]} />
         <AppText variant="bodyMedium" color={theme.colors.offWhite} numberOfLines={1} style={styles.text}>
           {notice.text}
         </AppText>
@@ -61,6 +61,9 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: theme.colors.danger,
+  },
+  dotGood: {
+    backgroundColor: theme.colors.green,
   },
   text: {
     flexShrink: 1,

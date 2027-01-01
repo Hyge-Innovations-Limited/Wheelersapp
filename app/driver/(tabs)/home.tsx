@@ -32,9 +32,11 @@ import { useMapRevival } from '@/hooks/use-map-revival';
 import { useWalletOverview } from '@/lib/wallet-overview';
 import { toUserMessage } from '@/lib/error-messages';
 import { gateShown, onAlwaysOnlineRequest } from '@/lib/always-online-rules';
+import { readPhone } from '@/lib/always-online';
 import { useAlwaysOnline } from '@/lib/use-always-online';
 import { useStayOnlineSetup } from '@/lib/use-stay-online-setup';
 import { askPreciseLocation } from '@/lib/precise-location';
+import { confirmGoOffline } from '@/lib/go-offline-confirm';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -336,6 +338,7 @@ export default function DriverHomeScreen() {
           );
           return;
         }
+        if (!(await confirmGoOffline())) return;
         await goOffline();
         // The end of a shift is the one moment this question makes sense.
         // Asked once, ever; after that it lives in Settings.
@@ -395,6 +398,36 @@ export default function DriverHomeScreen() {
     if (request === 'sheet') void runStayOnlineRef.current(saidYesRef.current);
     else if (!isOnlineRef.current) void toggleRef.current();
   }), []);
+  // Said Yes to Always online but the phone allows location only while the app is open: the app drops offline once
+  // it is closed (Timi, 1 Jan 2027: two drivers). Read again each time Home comes back, so it goes once allowed.
+  const saidYes = alwaysOnline.state?.enabled ?? false;
+  const [needsAlways, setNeedsAlways] = useState(false);
+  useEffect(() => {
+    if (!saidYes) {
+      setNeedsAlways(false);
+      return;
+    }
+    let live = true;
+    const check = () => void readPhone().then((phone) => { if (live) setNeedsAlways(!phone.locationAlways); }).catch(() => undefined);
+    check();
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') check(); });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, [saidYes]);
+  const allowAllTheTime = async () => {
+    // The phone's own popup while it will still ask; after that only its settings page can change it.
+    const background = await Location.getBackgroundPermissionsAsync().catch(() => null);
+    if (background?.canAskAgain) {
+      await requestBackgroundLocationAccess({ force: true, disclosed: true });
+      const phone = await readPhone().catch(() => null);
+      if (phone?.locationAlways) setNeedsAlways(false);
+      return;
+    }
+    await Linking.openSettings().catch(() => undefined);
+  };
+
   const pausedLabel = autoPausedUntil && Date.parse(autoPausedUntil) > Date.now()
     ? `Paused until ${new Date(autoPausedUntil).toLocaleTimeString('en-NG', { hour: 'numeric', minute: '2-digit' })} · Go online when you're ready`
     : null;
@@ -565,6 +598,22 @@ export default function DriverHomeScreen() {
             </AppText>
             <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
               {`You owe Wheelers ${formatNgn(owed.owedNgn)} from cash trips`}
+            </AppText>
+            </OnLight>
+          </Pressable>
+        ) : null}
+
+        {needsAlways && !currentRide ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void allowAllTheTime()}
+            style={({ pressed }) => [styles.owedCard, pressed && styles.pendingBidPressed]}>
+            <OnLight>
+            <AppText variant="label" color={theme.colors.orange} numberOfLines={1}>
+              Get ride requests anytime
+            </AppText>
+            <AppText variant="bodySmall" color={theme.colors.muted} numberOfLines={1}>
+              Tap to allow location all the time
             </AppText>
             </OnLight>
           </Pressable>

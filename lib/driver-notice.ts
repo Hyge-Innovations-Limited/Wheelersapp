@@ -6,7 +6,8 @@ import type { DriverSessionState } from '@/lib/driver-session-reducer';
  * "Rider cancelled · Akoka" when a request or bid leaves the screen because
  * the rider cancelled the search. The card goes; this says why.
  */
-export type DriverNotice = { id: number; text: string };
+/** tone 'good' (green dot) for good news such as "You're online"; the default red dot is for something that went. */
+export type DriverNotice = { id: number; text: string; tone?: 'good' };
 
 let current: DriverNotice | null = null;
 let nextId = 1;
@@ -16,8 +17,8 @@ function changed(): void {
   for (const listener of listeners) listener();
 }
 
-export function showDriverNotice(text: string): void {
-  current = { id: nextId++, text };
+export function showDriverNotice(text: string, tone?: 'good'): void {
+  current = { id: nextId++, text, ...(tone ? { tone } : {}) };
   changed();
 }
 
