@@ -89,7 +89,9 @@ export type GateRow = { key: GateRowKey; ok: boolean };
 export function gateRows(phone: PhoneReadiness, saidYes: boolean): GateRow[] {
   const rows: GateRow[] = [
     { key: "yes", ok: saidYes },
-    { key: "location", ok: phone.locationAlways && phone.locationPrecise },
+    // All the time is what matters. Precise is asked once with Android's own popup and never required: iPhone has
+    // no popup for it, only Settings, and drivers got lost there (Timi, 1 Jan 2027). Still reported to the server.
+    { key: "location", ok: phone.locationAlways },
     { key: "notifications", ok: phone.notifications },
   ];
   // Android: green when the phone says Unrestricted, or the driver tapped Done (the phone's answer misses brand
@@ -123,8 +125,8 @@ export function readinessReport(phone: PhoneReadiness): Record<string, unknown> 
 /** Where to go when the phone will not ask for location again. */
 export function locationSettingsPath(platform: "android" | "ios"): string {
   return platform === "ios"
-    ? "Settings → Wheelers → Location → Always, and turn on Precise Location."
-    : "Settings → Apps → Wheelers → Location → Allow all the time, and turn on Use precise location.";
+    ? "Settings → Wheelers → Location → Always."
+    : "Settings → Apps → Wheelers → Location → Allow all the time.";
 }
 
 export const WHY_ALWAYS_ONLINE = "Wheelers is new. We put approved drivers online when riders nearby are searching. Turn it off anytime in Settings.";

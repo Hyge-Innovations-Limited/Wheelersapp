@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import * as Location from "expo-location";
 import { Alert, Linking, Platform } from "react-native";
 
 import { getAccessTokenWithRetry } from "@/lib/access-token";
@@ -62,13 +63,19 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
     }
 
     let phone = await readPhone();
-    if (!(phone.locationAlways && phone.locationPrecise)) {
+    if (!phone.locationAlways) {
       shown = true;
       const go = await showPopup({ icon: "location", title: "Allow location all the time", body: LOCATION_POPUP_BODY, primary: "Continue", secondary: beforePrompt, step: { at: 2, of } });
       if (!go) return false;
       await requestBackgroundLocationAccess({ force: true, disclosed: true });
+      // Android: approximate was picked, so its own "Use precise location" popup, once, right after this step's
+      // words. Either answer goes on: precise is never required (iPhone has no popup for it at all).
+      const fg = await Location.getForegroundPermissionsAsync().catch(() => null);
+      if (!ios && fg?.granted && fg.android?.accuracy !== "fine" && fg.canAskAgain) {
+        await Location.requestForegroundPermissionsAsync().catch(() => null);
+      }
       phone = await readPhone();
-      if (!(phone.locationAlways && phone.locationPrecise)) {
+      if (!phone.locationAlways) {
         // The phone will not ask again (or Android 11+ wants it picked there): Settings is the only way.
         if (await showPopup({ icon: "locationOff", title: "Location is off for Wheelers", body: locationSettingsPath(phone.platform), primary: "Open settings", secondary: "Not now" })) {
           await Linking.openSettings().catch(() => undefined);

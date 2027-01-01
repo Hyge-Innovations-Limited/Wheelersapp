@@ -91,7 +91,9 @@ test('rows: Android has the battery step, iPhone none (no Background App Refresh
   assert.deepEqual(rules.gateRows(phone({ platform: 'ios' }), true).map((r) => r.key), ['yes', 'location', 'notifications']);
   assert.equal(rules.gateOpen(rules.gateRows(phone(), true)), true);
   assert.equal(rules.gateOpen(rules.gateRows(phone(), false)), false, 'no Yes');
-  assert.equal(rules.gateOpen(rules.gateRows(phone({ locationPrecise: false }), true)), false, 'approximate location');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ locationPrecise: false }), true)), true, 'approximate location never blocks');
+  assert.doesNotMatch(rules.locationSettingsPath('ios'), /Precise/);
+  assert.doesNotMatch(rules.locationSettingsPath('android'), /precise/i);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ locationAlways: false }), true)), false, 'while using only');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ notifications: false }), true)), false);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryConfirmed: false }), true)), false);
