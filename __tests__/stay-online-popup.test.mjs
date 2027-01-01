@@ -49,10 +49,11 @@ test('stand-in with no second button cannot be dismissed (must lead on, like the
   assert.equal(await answer, true);
 });
 
-test('the location popup keeps the Play disclosure words: what, why, and with the app closed; iPhone pre-prompts have no Not now', () => {
+test('the location popup keeps the Play disclosure words (location, what for, with the app closed) without sounding like tracking; iPhone pre-prompts have no Not now', () => {
   const src = readFileSync(join(projectRoot, 'lib/use-stay-online-setup.ts'), 'utf8');
   const body = /LOCATION_POPUP_BODY = "([^"]+)"/.exec(src)?.[1] ?? '';
-  assert.match(body, /collects your location/);
+  assert.match(body, /location all the time/);
+  assert.doesNotMatch(body, /collect|track|monitor/i, 'said as what the driver gets, not as being watched');
   assert.match(body, /even when the app is closed/);
   assert.match(body, /ride requests/);
   assert.match(src, /const beforePrompt = ios \? undefined : "Not now"/);

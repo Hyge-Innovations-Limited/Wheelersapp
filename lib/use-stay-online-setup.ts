@@ -23,9 +23,11 @@ import { showPopup } from "@/lib/stay-online-popup";
 
 /**
  * Words the location popup must carry: it stands in for the Play "prominent disclosure" before the OS prompt, so it
- * says what is collected, why, and that it happens with the app closed.
+ * says location, what for, and that it works with the app closed. Said as what the driver gets, not as being
+ * watched (Timi, 1 Jan 2027: "don't make it look like Wheelers is tracking them").
  */
-export const LOCATION_POPUP_BODY = "Wheelers collects your location even when the app is closed, to put you online and show you ride requests near you.";
+export const LOCATION_POPUP_TITLE = "Get requests anytime";
+export const LOCATION_POPUP_BODY = "Allow location all the time so ride requests near you reach you, even when the app is closed.";
 
 /**
  * Stay online setup as small popups, one at a time (Timi, 1 Jan 2027; design "Stay online popups"). In order, only
@@ -66,7 +68,7 @@ export function useStayOnlineSetup(): (saidYes: boolean) => Promise<boolean> {
     let phone = await readPhone();
     if (!phone.locationAlways) {
       shown = true;
-      const go = await showPopup({ icon: "location", title: "Allow location all the time", body: LOCATION_POPUP_BODY, primary: "Continue", secondary: beforePrompt, step: { at: 2, of } });
+      const go = await showPopup({ icon: "location", title: LOCATION_POPUP_TITLE, body: LOCATION_POPUP_BODY, primary: "Continue", secondary: beforePrompt, step: { at: 2, of } });
       if (!go) return false;
       await requestBackgroundLocationAccess({ force: true, disclosed: true });
       // Android: approximate was picked, so its own "Use precise location" popup, once, right after this step's
