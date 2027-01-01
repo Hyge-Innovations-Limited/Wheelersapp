@@ -28,6 +28,7 @@ import { parseWaiting } from '@/lib/waiting';
 import { geoPayload, type ArrivalGeo } from '@/lib/arrival-check';
 import { sendWaitingDeal } from '@/lib/waiting-deal-api';
 import { startDriverLivenessUpdates, stopDriverLivenessUpdates } from '@/lib/background-location';
+import { armWake, disarmWake, onWokeOnline } from '@/lib/background-wake';
 import { readOnlineIntent, rememberOnline } from '@/lib/driver-online-intent';
 import { OFF_STATE, fetchAutoOnline, gateShown, pausedNow, postManualOffline, postReadiness, readPhone, shouldAutoOnline } from '@/lib/always-online';
 import * as Location from 'expo-location';
@@ -1183,6 +1184,10 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       const token = await getAccessTokenWithRetry(getAccessToken).catch(() => null);
       const state = token ? await fetchAutoOnline(token) : OFF_STATE;
       if (token && gateShown(state)) void readPhone().then((phone) => postReadiness(token, phone)).catch(() => undefined);
+      // Background wakes (Phase 2 build): armed while they said Yes, with this open's fresh token; off otherwise.
+      // No answer from the server reads as off, so it is only disarmed on a real answer.
+      if (token && state.enabled) void armWake(token);
+      else if (token && state.mode !== 'off' && !state.enabled) void disarmWake();
       setAutoPausedUntil(pausedNow(state, Date.now()) ? state.pausedUntil : null);
       const always = shouldAutoOnline(state, Date.now());
       // A driver who said Yes is not taken off by the 12 h limit on the remembered choice.
@@ -1201,6 +1206,15 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
       await goOnline(spot.lat, spot.lng, { source: 'auto' }).catch(() => undefined);
     })();
   }, [isReady, user, goOnline, getAccessToken]);
+
+  // A background wake put the driver online while this app was alive behind another one: the session follows,
+  // so opening it shows Online with requests coming. The server already has them online (no double publish).
+  useEffect(() => {
+    return onWokeOnline((spot) => {
+      if (wantsOnlineRef.current) return;
+      void goOnline(spot.lat, spot.lng, { source: 'auto' }).catch(() => undefined);
+    });
+  }, [goOnline]);
 
   // A cold start mid-trip: the phone died, the app was killed, the driver
   // reinstalled. The backend still has them on a ride — pick it back up

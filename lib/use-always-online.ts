@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { fetchAutoOnline, gateBlocks, saveAutoOnline, setupDone, type AutoOnlineState } from "@/lib/always-online";
+import { armWake, disarmWake } from "@/lib/background-wake";
 import { useAuth } from "@/lib/auth";
 
 /**
@@ -28,6 +29,8 @@ export function useAlwaysOnline() {
     const token = await getAccessTokenWithRetry(getAccessToken);
     if (!token) throw new Error("Please sign in again.");
     await saveAutoOnline(token, enabled);
+    // Background wakes follow the switch (Phase 2 build; a no-op before).
+    await (enabled ? armWake(token) : disarmWake()).catch(() => undefined);
     await refresh();
   }, [getAccessToken, refresh]);
 

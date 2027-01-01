@@ -37,7 +37,9 @@ test('server state: an older server, junk or no answer reads as off', () => {
   assert.deepEqual(rules.parseAutoOnline({ error: 'Not found' }), rules.OFF_STATE);
   assert.equal(rules.parseAutoOnline({ mode: 'ON' }).mode, 'off');
   const read = rules.parseAutoOnline({ mode: 'shadow', enabled: true, offByDriverAt: 'nonsense', pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true });
-  assert.deepEqual(read, { mode: 'shadow', enabled: true, offByDriverAt: null, pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true });
+  assert.deepEqual(read, { mode: 'shadow', enabled: true, offByDriverAt: null, pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true, wakeNow: false });
+  assert.equal(rules.parseAutoOnline({ mode: 'on', wakeNow: true }).wakeNow, true);
+  assert.equal(rules.parseAutoOnline({ mode: 'on', wakeNow: 'yes' }).wakeNow, false);
 });
 
 test('online with no tap: only mode on + Yes + no Go Offline tap + not paused', () => {
@@ -50,6 +52,28 @@ test('online with no tap: only mode on + Yes + no Go Offline tap + not paused', 
   assert.equal(rules.shouldAutoOnline(state({ pausedUntil: '2027-01-02T09:59:00Z' }), NOW), true, 'a pause that ended');
 });
 
+test('background wake goes online only with everything above and inside wake hours (wakeNow)', () => {
+  assert.equal(rules.shouldWakeOnline(state({ wakeNow: true }), NOW), true);
+  assert.equal(rules.shouldWakeOnline(state({ wakeNow: false }), NOW), false, 'outside hours, or an older server');
+  assert.equal(rules.shouldWakeOnline(state({ wakeNow: true, offByDriverAt: '2027-01-02T09:00:00Z' }), NOW), false);
+  assert.equal(rules.shouldWakeOnline(state({ wakeNow: true, pausedUntil: '2027-01-02T11:00:00Z' }), NOW), false);
+  assert.equal(rules.shouldWakeOnline(state({ wakeNow: true, mode: 'shadow' }), NOW), false);
+});
+
+test('wake pushes: every payload shape Expo hands the task; not the invite, not a tap, not other types', () => {
+  const wake = JSON.stringify({ type: 'auto_online' });
+  assert.equal(rules.isWakePush({ notification: null, data: { dataString: wake } }), true, 'Android dataString');
+  assert.equal(rules.isWakePush({ notification: null, data: { body: wake } }), true, 'body as a string');
+  assert.equal(rules.isWakePush({ notification: null, data: { body: { type: 'auto_online', open: 'driver_home' } } }), true, 'visible fallback');
+  assert.equal(rules.isWakePush({ aps: { 'content-available': 1 }, body: { type: 'auto_online' } }), true, 'iPhone');
+  assert.equal(rules.isWakePush({ notification: null, data: { type: 'auto_online' } }), true, 'data itself');
+  assert.equal(rules.isWakePush({ notification: null, data: { dataString: JSON.stringify({ type: 'auto_online', open: 'always_online' }) } }), false, 'invite');
+  assert.equal(rules.isWakePush({ actionIdentifier: 'x', notification: {} }), false, 'a tap');
+  assert.equal(rules.isWakePush({ notification: null, data: { dataString: JSON.stringify({ type: 'ride_request' }) } }), false);
+  assert.equal(rules.isWakePush({ notification: null, data: { dataString: '{' } }), false);
+  assert.equal(rules.isWakePush(null), false);
+});
+
 test('the gate: shown in shadow and on, blocks only in on', () => {
   assert.equal(rules.gateShown(state({ mode: 'off' })), false);
   assert.equal(rules.gateShown(state({ mode: 'shadow' })), true);
@@ -59,7 +83,7 @@ test('the gate: shown in shadow and on, blocks only in on', () => {
 
 const phone = (over = {}) => ({
   platform: 'android', osVersion: '14', brand: 'TECNO', appVersion: '1.0.9', locationAlways: true, locationPrecise: true,
-  notifications: true, batteryUnrestricted: null, backgroundCapable: false, batteryConfirmed: true, backgroundRefreshConfirmed: false, ...over,
+  notifications: true, batteryUnrestricted: null, lowPowerMode: null, backgroundCapable: false, batteryConfirmed: true, backgroundRefreshConfirmed: false, ...over,
 });
 
 test('rows: Android has the battery card, iPhone Background App Refresh; every one must be green', () => {
@@ -73,6 +97,18 @@ test('rows: Android has the battery card, iPhone Background App Refresh; every o
   assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryConfirmed: false }), true)), false);
   assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios' }), true)), false, 'Background App Refresh not confirmed');
   assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true }), true)), true);
+});
+
+test('Phase 2 battery read: Unrestricted turns green with no Done; a wrong read never locks out; Low Power Mode on is red', () => {
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: true, batteryConfirmed: false }), true)), true);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: false }), true)), false);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ batteryUnrestricted: false, batteryConfirmed: true }), true)), true, 'Done still passes');
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: true }), true)), false);
+  assert.equal(rules.gateOpen(rules.gateRows(phone({ platform: 'ios', backgroundRefreshConfirmed: true, lowPowerMode: false }), true)), true);
+  const sent = rules.readinessReport(phone({ batteryUnrestricted: false, batteryConfirmed: true, lowPowerMode: true, backgroundCapable: true }));
+  assert.equal(sent.batteryUnrestricted, false, "the phone's answer, not the Done");
+  assert.equal(sent.backgroundCapable, true);
+  assert.equal('lowPowerMode' in sent, false, 'stays on the phone');
 });
 
 test('what the server is told: no local confirms; battery unknown (null) in this build; not background capable', () => {

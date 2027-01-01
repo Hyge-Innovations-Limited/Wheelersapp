@@ -20,6 +20,7 @@ import {
 import { logoutAccount } from "@/lib/api";
 import { clearCachedQueries } from "@/lib/cache-store";
 import { stopDriverLivenessUpdates } from "@/lib/background-location";
+import { disarmWake } from "@/lib/background-wake";
 import { disableStandby } from "@/lib/standby-location";
 import { clearStoredAuthState } from "@/lib/auth-state";
 import { forget as forgetWalletKeys } from "@/lib/own-wallet/vault";
@@ -70,7 +71,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const logout = useCallback(async () => {
     // Location first: a signed-out phone must not keep reporting where it is.
-    await Promise.all([stopDriverLivenessUpdates(), disableStandby()]).catch(() => undefined);
+    await Promise.all([stopDriverLivenessUpdates(), disableStandby(), disarmWake()]).catch(() => undefined);
     // A crypto wallet unlocked a moment ago is locked again (its words stay on the phone, behind Face ID).
     forgetWalletKeys();
     // Tell the backend to blacklist this token

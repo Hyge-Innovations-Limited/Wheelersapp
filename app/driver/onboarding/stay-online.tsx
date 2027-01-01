@@ -22,7 +22,7 @@ export default function StayOnlineScreen() {
   useEffect(() => {
     void getAccessTokenWithRetry(getAccessToken)
       .then((token) => (token ? fetchAutoOnline(token) : null))
-      .then((read) => setState(read ?? { mode: "on", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false }))
+      .then((read) => setState(read ?? { mode: "on", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false, wakeNow: false }))
       .catch(() => undefined);
   }, [getAccessToken]);
   const send = () => step.go(undefined, { stayOnlineDone: true });

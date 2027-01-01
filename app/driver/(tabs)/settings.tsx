@@ -2,7 +2,7 @@ import { openPrivacy, openTerms } from '@/lib/legal-links';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Href, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Alert, AppState, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 
 import { AppScreen } from '@/components/app-screen';
@@ -24,6 +24,7 @@ import { getRecordTripsSwitch, microphoneGranted, recorderAvailable, requestMicr
 import { confirmRecordingOff } from '@/lib/recording-off-warning';
 import { gateShown } from '@/lib/always-online-rules';
 import { useAlwaysOnline } from '@/lib/use-always-online';
+import { openBatterySettings, readPhone } from '@/lib/always-online';
 
 const APP_VERSION = '1.0.0';
 
@@ -188,6 +189,21 @@ export default function DriverSettingsScreen() {
   const nearbyAlerts = useNearbyAlerts(getAccessToken, session.status !== 'offline');
   // Always online (plan 2027-01-01, step 8): shown while the server has it (shadow or on).
   const alwaysOnline = useAlwaysOnline();
+  // The phone's real battery state (Phase 2 build; older builds cannot read it and show nothing).
+  const [powerIssue, setPowerIssue] = useState<'battery' | 'lowPower' | null>(null);
+  const alwaysOnlineOn = alwaysOnline.state?.enabled === true;
+  useEffect(() => {
+    if (!alwaysOnlineOn) {
+      setPowerIssue(null);
+      return;
+    }
+    const read = () => void readPhone()
+      .then((phone) => setPowerIssue(phone.batteryUnrestricted === false ? 'battery' : phone.lowPowerMode === true ? 'lowPower' : null))
+      .catch(() => undefined);
+    read();
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') read(); });
+    return () => sub.remove();
+  }, [alwaysOnlineOn]);
   const [alwaysOnlineBusy, setAlwaysOnlineBusy] = useState(false);
   const toggleAlwaysOnline = async (next: boolean) => {
     setAlwaysOnlineBusy(true);
@@ -546,6 +562,19 @@ export default function DriverSettingsScreen() {
                 thumbColor={theme.colors.white}
               />
             </View>
+            {powerIssue ? (
+              <Pressable
+                style={[styles.menuItem, menuItemStyle]}
+                disabled={powerIssue !== 'battery'}
+                onPress={() => void openBatterySettings()}
+                accessibilityRole={powerIssue === 'battery' ? 'button' : 'text'}>
+                <View style={styles.menuInfo}>
+                  <AppText variant="bodySmall" color={theme.colors.orange}>
+                    {powerIssue === 'battery' ? 'Battery saver can stop your requests · Fix' : 'Low Power Mode is on: it can stop your requests'}
+                  </AppText>
+                </View>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}

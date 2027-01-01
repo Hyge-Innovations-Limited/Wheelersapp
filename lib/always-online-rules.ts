@@ -14,9 +14,11 @@ export type AutoOnlineState = {
   /** The 2 h "not there" pause, set by the server. */
   pausedUntil: string | null;
   previouslyOnline: boolean;
+  /** Mode on and inside the server's wake hours: a phone woken in the background may go online by itself. */
+  wakeNow: boolean;
 };
 
-export const OFF_STATE: AutoOnlineState = { mode: "off", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false };
+export const OFF_STATE: AutoOnlineState = { mode: "off", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false, wakeNow: false };
 
 /** The server's answer, read defensively: anything odd (or an older server) is "off". */
 export function parseAutoOnline(body: unknown): AutoOnlineState {
@@ -30,6 +32,8 @@ export function parseAutoOnline(body: unknown): AutoOnlineState {
     offByDriverAt: iso(b.offByDriverAt),
     pausedUntil: iso(b.pausedUntil),
     previouslyOnline: b.previouslyOnline === true,
+    // An older server does not say it: no background wake goes online.
+    wakeNow: b.wakeNow === true,
   };
 }
 
@@ -40,6 +44,11 @@ export function pausedNow(state: Pick<AutoOnlineState, "pausedUntil">, now: numb
 /** Put online with no tap: mode on, said Yes, did not tap Go Offline, not paused. */
 export function shouldAutoOnline(state: AutoOnlineState, now: number): boolean {
   return state.mode === "on" && state.enabled && state.offByDriverAt === null && !pausedNow(state, now);
+}
+
+/** A phone woken in the background (silent push, iPhone geofence) goes online: everything above, in wake hours. */
+export function shouldWakeOnline(state: AutoOnlineState, now: number): boolean {
+  return shouldAutoOnline(state, now) && state.wakeNow;
 }
 
 /** The Stay online step and the sheet show at all. */
@@ -63,8 +72,10 @@ export type PhoneReadiness = {
   locationAlways: boolean;
   locationPrecise: boolean;
   notifications: boolean;
-  /** Phase 1 cannot read it: null. */
+  /** Android, read from the phone in a build with expo-battery (Phase 2); null where it cannot be read. */
   batteryUnrestricted: boolean | null;
+  /** iPhone Low Power Mode, read in a Phase 2 build; null where it cannot be read. Stays on the phone. */
+  lowPowerMode: boolean | null;
   /** Only a build with the background wake handler (Phase 2) says true. */
   backgroundCapable: boolean;
   /** The driver tapped "Done" on the battery card (Android) / Background App Refresh card (iPhone). */
@@ -82,8 +93,12 @@ export function gateRows(phone: PhoneReadiness, saidYes: boolean): GateRow[] {
     { key: "location", ok: phone.locationAlways && phone.locationPrecise },
     { key: "notifications", ok: phone.notifications },
   ];
-  if (phone.platform === "android") rows.push({ key: "battery", ok: phone.batteryUnrestricted ?? phone.batteryConfirmed });
-  else rows.push({ key: "backgroundRefresh", ok: phone.backgroundRefreshConfirmed });
+  // Android: green when the phone says Unrestricted, or the driver tapped Done (the phone's answer misses brand
+  // killers like Phone Master, and no driver is locked out by a phone that reads wrong). The server gets the
+  // phone's own answer, never the Done. iPhone: Background App Refresh cannot be read, so Done; Low Power Mode on
+  // (read in a Phase 2 build) turns it red again.
+  if (phone.platform === "android") rows.push({ key: "battery", ok: phone.batteryUnrestricted === true || phone.batteryConfirmed });
+  else rows.push({ key: "backgroundRefresh", ok: phone.backgroundRefreshConfirmed && phone.lowPowerMode !== true });
   return rows;
 }
 
@@ -101,7 +116,7 @@ export function readinessReport(phone: PhoneReadiness): Record<string, unknown> 
     locationAlways: phone.locationAlways,
     locationPrecise: phone.locationPrecise,
     notifications: phone.notifications,
-    // Phase 1 cannot read it: null (unknown), never the driver's "Done" passed off as the phone's state.
+    // The phone's own answer (null where it cannot be read), never the driver's "Done" passed off as the phone's state.
     batteryUnrestricted: phone.batteryUnrestricted,
     backgroundCapable: phone.backgroundCapable,
   };
@@ -150,4 +165,38 @@ export function onAlwaysOnlineRequest(listener: (request: AlwaysOnlineRequest) =
   listeners.add(listener);
   if (pending) { const p = pending; pending = null; listener(p); }
   return () => { listeners.delete(listener); };
+}
+
+/**
+ * A push the background wake handler acts on (Phase 2): an "auto_online" push that is not the Always online
+ * invite or the "it is on" message. Taps are not handled here (lib/push-routing.ts opens Home for those).
+ * Expo's payload differs by platform and path: the data can be a JSON string (dataString, body) or the object itself.
+ */
+export function isWakePush(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const p = payload as Record<string, unknown>;
+  if ("actionIdentifier" in p) return false;
+  const data = pushData(p);
+  return data?.type === "auto_online" && data.open !== "always_online";
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (typeof value === "string") {
+    try {
+      return asObject(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function pushData(p: Record<string, unknown>): Record<string, unknown> | null {
+  const data = asObject(p.data);
+  const candidates = [data?.dataString, data?.body, data, p.body, p];
+  for (const candidate of candidates) {
+    const found = asObject(candidate);
+    if (found && typeof found.type === "string") return found;
+  }
+  return null;
 }
