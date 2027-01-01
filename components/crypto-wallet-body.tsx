@@ -4,13 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
 import { NairaDepositRow } from "@/components/naira-activity";
-import { ActionCircle, MoveRow, NetworkPill, OwnCoinDot, TokenRow, usePhoneWords } from "@/components/own-wallet-bits";
+import { MoveRow, NetworkPill, OwnCoinDot, TokenRow, usePhoneWords } from "@/components/own-wallet-bits";
 import { RButton, RCard, RPill, RText, rider } from "@/components/rider/kit";
 import { nairaText } from "@/components/stellar-wallet-bits";
 import { useAuth } from "@/lib/auth";
 import { useCryptoKyc } from "@/lib/crypto-kyc";
 import { cryptoGate, notPassedText } from "@/lib/crypto-kyc-rules";
-import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
+import { useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
 import { useCashout } from "@/lib/cashout";
 import { anyMoving, nairaGets, openActivityNext, useNairaDeposit } from "@/lib/naira-deposit";
@@ -23,8 +23,8 @@ const { colors } = rider;
 
 /**
  * The Crypto tab of the rider's Wallet (own keys, 19 Dec 2026), MetaMask style:
- * one naira figure for all networks (or the one picked), Send / Receive / Swap,
- * then Tokens (USDC is one row however many networks it sits on) and Activity.
+ * one naira figure for all networks (or the one picked), Add money / Cash out big and Send / Swap small
+ * (design B, Timi 1 Jan 2027), then Coins (USDC is one row however many networks it sits on) and Activity.
  * Tap a coin for its own page. First time: Create or Import. The words stay
  * on this phone; the rider's own coins pay network fees.
  */
@@ -169,6 +169,13 @@ export function CryptoWalletBody() {
     ...moves.map((move) => ({ kind: "move" as const, at: Date.parse(move.at), move })),
   ].sort((a, b) => b.at - a.at);
 
+  // What the wallet holds, in coins ("1.31 USDC · 1.6 XLM"), under the naira figure.
+  const held = assets
+    .filter((a) => a.amount !== null && Number(a.amount.replace(/,/g, "")) > 0)
+    .map((a) => `${a.amount} ${a.coin}`)
+    .join(" · ");
+  const usdcSub = rate ? `· ₦${Math.round(rate.ngnPerUsd).toLocaleString("en-NG")} per $1` : null;
+
   return (
     <View style={styles.body}>
       <RCard style={styles.balance} tone="ink">
@@ -183,14 +190,34 @@ export function CryptoWalletBody() {
           ) : null}
         </View>
         <RText adjustsFontSizeToFit numberOfLines={1} style={styles.worth}>{nairaText(totalNgn(assets))}</RText>
-        <View style={styles.actions}>
-          <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onInk onPress={() => open(`/crypto-wallet/send${filter === "all" ? "" : `?chain=${filter}`}`)} />
-          <ActionCircle icon="arrow-down" label="Receive" onInk onPress={() => open(`/crypto-wallet/receive${filter === "all" ? "" : `?chain=${filter}`}`)} />
-          <ActionCircle
+        {held ? <RText color={colors.onInkMuted} numberOfLines={1} style={styles.center} variant="small">{held}</RText> : null}
+        {/* Naira first (Timi, 1 Jan 2027, design B): Add money and Cash out big; Send and Swap small under them. */}
+        <View style={styles.bigRow}>
+          <RButton
+            icon={<Ionicons color={colors.ink} name="add" size={20} />}
+            onPress={() => open(`/crypto-wallet/receive${filter === "all" ? "" : `?chain=${filter}`}`)}
+            size="md"
+            style={styles.flex}
+            title="Add money"
+          />
+          {cashOn ? (
+            <RButton
+              disabled={!canCash}
+              icon={<Ionicons color={colors.cream} name="arrow-up" size={20} />}
+              onPress={() => open("/crypto-wallet/cashout?to=bank")}
+              size="md"
+              style={styles.flex}
+              title="Cash out"
+              variant="onInk"
+            />
+          ) : null}
+        </View>
+        <View style={styles.smallRow}>
+          <SmallAction disabled={!canSend} icon="arrow-forward" label="Send" onPress={() => open(`/crypto-wallet/send${filter === "all" ? "" : `?chain=${filter}`}`)} />
+          <SmallAction
             disabled={!(canSend || (swapToNaira && canCash && (filter === "all" || filter === "stellar")))}
             icon="swap-horizontal"
             label="Swap"
-            onInk
             onPress={() =>
               open(
                 // Before the first $3 only naira is open, so straight there; after it, Crypto or Naira.
@@ -198,30 +225,15 @@ export function CryptoWalletBody() {
               )
             }
           />
-          {cashOn ? <ActionCircle disabled={!canCash} icon="cash-outline" label="Withdraw" onInk onPress={() => open("/crypto-wallet/cashout?to=bank")} /> : null}
         </View>
       </RCard>
 
-      {rate ? (
-        <RCard style={styles.rateCard}>
-          <View style={styles.flex}>
-            <RText variant="bodyBold">Rides in USDC</RText>
-            <RText color={colors.muted} variant="small">{`${rate.feePercent}% fee · next rate ${rateTime(rate.nextAt)}`}</RText>
-          </View>
-          <RText style={styles.mono} variant="bodyBold">{`₦${rate.ngnPerUsd.toLocaleString("en-NG", { maximumFractionDigits: 2 })} / $1`}</RText>
-        </RCard>
-      ) : null}
-
       {!wallet.started ? (
-        <RCard style={styles.notice}>
-          <Ionicons color={colors.orangeText} name="arrow-down-circle-outline" size={22} />
-          <View style={styles.flex}>
-            <RText variant="bodyBold">{`First deposit: at least ${dollars(me.minFirstDepositUsd)}`}</RText>
-            <RText color={colors.muted} variant="small">
-              {wallet.addMoreUsd != null && wallet.addMoreUsd < me.minFirstDepositUsd ? `Add ${dollars(wallet.addMoreUsd)} more to start.` : "It pays your network fees."}
-            </RText>
-          </View>
-        </RCard>
+        <RText color={colors.muted} style={styles.center} variant="small">
+          {wallet.addMoreUsd != null && wallet.addMoreUsd < me.minFirstDepositUsd
+            ? `Add ${dollars(wallet.addMoreUsd)} more to send and swap coins`
+            : `First deposit: at least ${dollars(me.minFirstDepositUsd)}`}
+        </RText>
       ) : null}
 
       {phone && !phone.words ? (
@@ -249,20 +261,20 @@ export function CryptoWalletBody() {
       <View accessibilityRole="tablist" style={styles.tabs}>
         {(["tokens", "activity"] as const).map((t) => (
           <Pressable accessibilityRole="tab" accessibilityState={{ selected: view === t }} key={t} onPress={() => setView(t)} style={[styles.tab, view === t ? styles.tabOn : null]}>
-            <RText color={view === t ? colors.ink : colors.muted} variant="bodyBold">{t === "tokens" ? "Tokens" : "Activity"}</RText>
+            <RText color={view === t ? colors.ink : colors.muted} variant="bodyBold">{t === "tokens" ? "Coins" : "Activity"}</RText>
           </Pressable>
         ))}
       </View>
 
       {view === "tokens" ? (
-        <RCard style={styles.list}>
+        <View style={styles.list}>
           {assets.map((a, i) => (
-            <TokenRow asset={a} filter={filter} key={a.coin} last={i === assets.length - 1} onPress={() => open(`/crypto-wallet/asset?coin=${a.coin}${filter === "all" ? "" : `&chain=${filter}`}`)} />
+            <TokenRow asset={a} extra={a.coin === "USDC" ? usdcSub : null} filter={filter} key={a.coin} last={i === assets.length - 1} onPress={() => open(`/crypto-wallet/asset?coin=${a.coin}${filter === "all" ? "" : `&chain=${filter}`}`)} />
           ))}
           {wallet.chains.some((c) => !c.read) ? <RText color={colors.muted} style={styles.unread} variant="small">Some networks did not answer. Pull to refresh.</RText> : null}
-        </RCard>
+        </View>
       ) : (
-        <RCard style={styles.list}>
+        <View style={styles.list}>
           {activity.length === 0 ? <RText color={colors.muted} style={styles.unread} variant="small">Nothing yet.</RText> : null}
           {activity.map((a, i) =>
             a.kind === "naira" ? (
@@ -271,10 +283,27 @@ export function CryptoWalletBody() {
               <MoveRow key={a.move.id} last={i === activity.length - 1} move={a.move} />
             ),
           )}
-        </RCard>
+        </View>
       )}
 
     </View>
+  );
+}
+
+function SmallAction({ icon, label, onPress, disabled }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={onPress}
+      style={({ pressed }) => [styles.smallAction, disabled ? styles.dimmed : null, pressed ? styles.pressed : null]}
+    >
+      <Ionicons color={colors.cream} name={icon} size={17} />
+      <RText color={colors.cream} variant="smallBold">{label}</RText>
+    </Pressable>
   );
 }
 
@@ -302,16 +331,19 @@ const styles = StyleSheet.create({
   balance: { padding: 18, borderRadius: 24, gap: 10 },
   balanceHead: { flexDirection: "row", alignItems: "center", gap: 10 },
   worth: { fontFamily: rider.fonts.display, fontSize: 44, lineHeight: 48, letterSpacing: -1.5, color: colors.orange, fontVariant: ["tabular-nums"], textAlign: "center", marginTop: 6 },
-  actions: { flexDirection: "row", justifyContent: "space-evenly", marginTop: 4 },
+  center: { textAlign: "center" },
+  bigRow: { flexDirection: "row", gap: 10, marginTop: 8 },
+  smallRow: { flexDirection: "row", justifyContent: "center", gap: 28 },
+  smallAction: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 6 },
+  dimmed: { opacity: 0.45 },
   notice: { flexDirection: "row", alignItems: "center", gap: 12 },
-  tabs: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.line },
-  tab: { flex: 1, alignItems: "center", paddingVertical: 10, borderBottomWidth: 3, borderBottomColor: "transparent", marginBottom: -1 },
+  tabs: { flexDirection: "row", gap: 24, borderBottomWidth: 1, borderBottomColor: colors.line },
+  tab: { alignItems: "center", paddingVertical: 10, borderBottomWidth: 3, borderBottomColor: "transparent", marginBottom: -1 },
   tabOn: { borderBottomColor: colors.orange },
-  list: { paddingVertical: 4 },
+  list: { paddingVertical: 0 },
   unread: { paddingVertical: 12 },
   mono: { fontVariant: ["tabular-nums"] },
   rowCard: { flexDirection: "row", alignItems: "center", gap: 12 },
-  rateCard: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { borderColor: colors.orange, backgroundColor: colors.orangeSoft },
   pressed: { opacity: 0.72 },
 });

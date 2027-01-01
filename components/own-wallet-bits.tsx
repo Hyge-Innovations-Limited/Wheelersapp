@@ -112,14 +112,14 @@ export function ActionCircle({ icon, label, onPress, disabled, onInk }: { icon: 
 }
 
 /** One coin in the list: its mark, name, how much, and its naira. */
-export function TokenRow({ asset, filter, onPress, last }: { asset: Asset; filter: NetworkFilter; onPress: () => void; last?: boolean }) {
+export function TokenRow({ asset, filter, onPress, last, extra }: { asset: Asset; filter: NetworkFilter; onPress: () => void; last?: boolean; extra?: string | null }) {
   const onlyChain = filter !== "all" ? filter : asset.holdings.length === 1 ? asset.holdings[0].chain : undefined;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.tokenRow, last ? null : styles.divider, pressed ? styles.pressed : null]}>
       {asset.coin === "USDC" && !onlyChain ? <UsdcStack /> : <OwnCoinDot chain={asset.coin === "USDC" ? onlyChain : undefined} coin={asset.coin} size={40} />}
       <View style={styles.grow}>
         <RText numberOfLines={1} variant="bodyBold">{asset.name}</RText>
-        <RText color={colors.muted} numberOfLines={1} variant="small">{`${asset.amount ?? "—"} ${asset.coin}`}</RText>
+        <RText color={colors.muted} numberOfLines={1} variant="small">{`${asset.amount ?? "—"} ${asset.coin}${extra ? ` ${extra}` : ""}`}</RText>
       </View>
       <RText style={styles.mono} variant="bodyBold">{nairaText(asset.ngn)}</RText>
     </Pressable>
