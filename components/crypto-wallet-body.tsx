@@ -12,6 +12,7 @@ import { useCryptoKyc } from "@/lib/crypto-kyc";
 import { cryptoGate, notPassedText } from "@/lib/crypto-kyc-rules";
 import { rateTime, useUsdcRate } from "@/lib/crypto-wallet";
 import { toUserMessage } from "@/lib/error-messages";
+import { useCashout } from "@/lib/cashout";
 import { anyMoving, nairaGets, openActivityNext, useNairaDeposit } from "@/lib/naira-deposit";
 import { dollars } from "@/lib/own-wallet/amounts";
 import { assetsOf, movesFor, totalNgn, type NetworkFilter } from "@/lib/own-wallet/assets";
@@ -37,6 +38,10 @@ export function CryptoWalletBody() {
   const rate = useUsdcRate();
   // A naira deposit delivered with steps left for this phone (a new wallet's swap): shown until it is finished.
   const nairaQuery = useNairaDeposit();
+  // Crypto → naira (1 Jan 2027, testers first): Withdraw to a bank, and Swap can go into the Wheelers wallet.
+  const cash = useCashout().data;
+  const cashOn = cash?.enabled === true;
+  const swapToNaira = cashOn && Boolean(cash.wallet);
   const finishing = nairaQuery.data?.enabled ? nairaQuery.data.finishing ?? null : null;
   // Only once the money has really arrived (older servers also list unpaid ones): nothing to show for a tap alone.
   const deposits = (nairaQuery.data?.enabled ? nairaQuery.data.recent ?? [] : []).filter((o) => o.step !== "pay" && o.step !== "expired");
@@ -179,7 +184,14 @@ export function CryptoWalletBody() {
         <View style={styles.actions}>
           <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onInk onPress={() => open(`/crypto-wallet/send${filter === "all" ? "" : `?chain=${filter}`}`)} />
           <ActionCircle icon="arrow-down" label="Receive" onInk onPress={() => open(`/crypto-wallet/receive${filter === "all" ? "" : `?chain=${filter}`}`)} />
-          <ActionCircle disabled={!canSend} icon="swap-horizontal" label="Swap" onInk onPress={() => open(`/crypto-wallet/swap${filter === "all" ? "" : `?chain=${filter}`}`)} />
+          <ActionCircle
+            disabled={!canSend}
+            icon="swap-horizontal"
+            label="Swap"
+            onInk
+            onPress={() => open(`/crypto-wallet/${swapToNaira && (filter === "all" || filter === "stellar") ? "cashout" : "swap"}${filter === "all" ? "" : `?chain=${filter}`}`)}
+          />
+          {cashOn ? <ActionCircle disabled={!canSend} icon="cash-outline" label="Withdraw" onInk onPress={() => open("/crypto-wallet/cashout?to=bank")} /> : null}
         </View>
       </RCard>
 

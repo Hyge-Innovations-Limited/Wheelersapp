@@ -7,6 +7,7 @@ import { nairaText } from "@/components/stellar-wallet-bits";
 import { CHAIN_NAME, type Chain, type Coin } from "@/lib/own-wallet/amounts";
 import { amountFor, assetsOf, COIN_NAME, HOME, movesFor, ngnPerCoin } from "@/lib/own-wallet/assets";
 import { useOwnWallet } from "@/lib/own-wallet/wallet";
+import { useCashout } from "@/lib/cashout";
 
 const { colors } = rider;
 const COINS: Coin[] = ["USDC", "XLM", "SOL", "ETH"];
@@ -33,6 +34,9 @@ export default function CryptoAssetScreen() {
   const perCoin = wallet ? ngnPerCoin(wallet.chains, coin) : null;
   const moves = wallet ? movesFor(wallet.history, coin, only) : [];
   const go = (path: string) => router.push(path as Href);
+  // Crypto → naira (1 Jan 2027): Stellar USDC and XLM only.
+  const cash = useCashout().data;
+  const cashOn = cash?.enabled === true && (coin === "USDC" || coin === "XLM") && (only === undefined || only === "stellar");
 
   return (
     <RScreen contentStyle={styles.container} scroll>
@@ -53,7 +57,13 @@ export default function CryptoAssetScreen() {
           <View style={styles.actions}>
             <ActionCircle disabled={!canSend} icon="arrow-up" label="Send" onPress={() => go(`/crypto-wallet/send?coin=${coin}&chain=${main}`)} />
             <ActionCircle icon="arrow-down" label="Receive" onPress={() => go(coin === "USDC" && !only ? "/crypto-wallet/receive" : `/crypto-wallet/receive?chain=${main}`)} />
-            <ActionCircle disabled={!canSend} icon="swap-horizontal" label="Swap" onPress={() => go(`/crypto-wallet/swap?from=${coin}&chain=${main}`)} />
+            <ActionCircle
+              disabled={!canSend}
+              icon="swap-horizontal"
+              label="Swap"
+              onPress={() => go(`/crypto-wallet/${cashOn && cash?.enabled && cash.wallet && main === "stellar" ? "cashout" : "swap"}?from=${coin}&chain=${main}`)}
+            />
+            {cashOn ? <ActionCircle disabled={!canSend} icon="cash-outline" label="Withdraw" onPress={() => go(`/crypto-wallet/cashout?to=bank&coin=${coin}`)} /> : null}
           </View>
 
           {coin === "USDC" && !only ? (

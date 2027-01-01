@@ -3316,3 +3316,69 @@ export async function markNairaSent(input: { accessToken: string; id: string }):
 export async function getNairaOrder(input: { accessToken: string; id: string }): Promise<NairaOrder> {
   return getJson(`/wallet/own/naira/order/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not load the deposit." });
 }
+
+/* Crypto → naira (Timi, 1 Jan 2027): Swap into the Wheelers wallet, Withdraw to a bank, through Linq. Stellar only. */
+export type CashoutCoin = "USDC" | "XLM";
+export type CashoutTo = "WALLET" | "BANK";
+export type CashoutStep = "send" | "sending" | "paid" | "done" | "expired" | "failed";
+export type CashoutOrder = {
+  id: string;
+  to: CashoutTo;
+  coin: CashoutCoin;
+  chain: "stellar";
+  amountCoin: number;
+  /** The coin to send, in stroops. */
+  units: string;
+  amountNgn: number;
+  rate: number;
+  depositAddress: string;
+  fromAddress: string;
+  bankName: string;
+  account: string;
+  accountName: string;
+  expiresAt: string;
+  sent: boolean;
+  step: CashoutStep;
+  createdAt: string;
+};
+export type CashoutStatus =
+  | { enabled: false }
+  | {
+      enabled: true;
+      step: "verify" | "wallet" | "ready";
+      chain: "stellar";
+      rates: { coin: CashoutCoin; rate: number | null }[];
+      banks: { code: string; name: string }[];
+      wallet: { bankName: string; account: string } | null;
+      open: CashoutOrder | null;
+      recent: CashoutOrder[];
+    };
+
+export async function getCashout(input: { accessToken: string }): Promise<CashoutStatus> {
+  return getJson("/wallet/own/cashout", { accessToken: input.accessToken, fallbackError: "Could not load cash out." });
+}
+
+export async function checkCashoutAccount(input: { accessToken: string; bankCode: string; accountNumber: string }): Promise<{ bankCode: string; bankName: string; accountName: string }> {
+  return postJson("/wallet/own/cashout/account", { bankCode: input.bankCode, accountNumber: input.accountNumber }, { accessToken: input.accessToken, fallbackError: "Could not check that account." });
+}
+
+export async function createCashoutOrder(input: {
+  accessToken: string;
+  to: "wallet" | "bank";
+  coin: CashoutCoin;
+  amountCoin: number;
+  walletAddress: string;
+  bankCode?: string;
+  accountNumber?: string;
+}): Promise<CashoutOrder> {
+  const { accessToken, ...body } = input;
+  return postJson("/wallet/own/cashout/order", body, { accessToken, fallbackError: "Could not start the cash out." });
+}
+
+export async function reportCashoutSent(input: { accessToken: string; id: string; moveId: string }): Promise<CashoutOrder> {
+  return postJson(`/wallet/own/cashout/order/${encodeURIComponent(input.id)}/sent`, { moveId: input.moveId }, { accessToken: input.accessToken, fallbackError: "Could not save the send." });
+}
+
+export async function getCashoutOrder(input: { accessToken: string; id: string }): Promise<CashoutOrder> {
+  return getJson(`/wallet/own/cashout/order/${encodeURIComponent(input.id)}`, { accessToken: input.accessToken, fallbackError: "Could not load the cash out." });
+}
