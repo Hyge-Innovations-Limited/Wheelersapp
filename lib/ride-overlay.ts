@@ -290,3 +290,37 @@ export function useRideOverlaySetting(): { supported: boolean; allowed: boolean;
   }, []);
   return { supported: rideOverlaySupported(), allowed, change: openRideOverlaySettings };
 }
+
+const TRIES_KEY = "wheelers.driver.overlay.tries";
+/** Sent to Android's settings this many times and still off: the phone likely has no such switch (Android Go). */
+const TRIES_BEFORE_WAY_THROUGH = 2;
+
+/**
+ * Go Online needs "Display over other apps" (Timi, 2 Jan 2027: block Go Online until it is allowed), so requests
+ * pop up over other apps. True: go on. iPhones and builds without the card are never held. A phone that still
+ * reads off after two trips to its settings (some cheap phones have no such switch) gets "Go online without it".
+ */
+export async function overlayAllowsGoOnline(): Promise<boolean> {
+  if (!rideOverlaySupported() || rideOverlayAllowed()) return true;
+  const tries = Number((await AsyncStorage.getItem(TRIES_KEY).catch(() => null)) ?? "0") || 0;
+  return new Promise((done) => {
+    const buttons: { text: string; style?: "cancel"; onPress: () => void }[] = [
+      { text: "Not now", style: "cancel", onPress: () => done(false) },
+      {
+        text: "Open settings",
+        onPress: () => {
+          void AsyncStorage.setItem(TRIES_KEY, String(tries + 1)).catch(() => undefined);
+          openRideOverlaySettings();
+          done(false);
+        },
+      },
+    ];
+    if (tries >= TRIES_BEFORE_WAY_THROUGH) buttons.push({ text: "Go online without it", onPress: () => done(true) });
+    Alert.alert(
+      "Allow requests over other apps",
+      "To go online, let Wheelers show ride requests on top of other apps. On the next screen, find Wheelers and switch on \"Allow display over other apps\", then tap Go Online again.",
+      buttons,
+      { cancelable: true, onDismiss: () => done(false) },
+    );
+  });
+}

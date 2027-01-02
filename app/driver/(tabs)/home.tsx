@@ -26,7 +26,7 @@ import { useAppLocation } from '@/lib/location';
 import { useOfflineRequests } from '@/lib/offline-requests';
 import { useAppNotifications } from '@/lib/notifications';
 import { useResponsive } from '@/lib/responsive';
-import { offerRideOverlayOnce } from '@/lib/ride-overlay';
+import { offerRideOverlayOnce, overlayAllowsGoOnline } from '@/lib/ride-overlay';
 import { playBidAlertChime, playRideRequestSound, stopRideRequestSound } from '@/lib/sounds';
 import { theme } from '@/theme';
 import { useMapRevival } from '@/hooks/use-map-revival';
@@ -328,6 +328,8 @@ export default function DriverHomeScreen() {
     if (!isOnline && alwaysOnline.mustSetUp) {
       if (!(await runStayOnline(alwaysOnline.state?.enabled ?? false))) return;
     }
+    // Android: requests pop up over other apps only with "Display over other apps"; no Go Online without it.
+    if (!isOnline && !(await overlayAllowsGoOnline())) return;
     togglingRef.current = true;
     try {
       if (isOnline) {

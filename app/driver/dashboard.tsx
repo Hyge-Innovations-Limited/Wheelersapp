@@ -24,6 +24,7 @@ import { askMicrophoneOnce } from '@/lib/trip-recorder';
 import { useWalletOverview } from '@/lib/wallet-overview';
 import { confirmGoOffline } from '@/lib/go-offline-confirm';
 import { theme } from '@/theme';
+import { overlayAllowsGoOnline } from '@/lib/ride-overlay';
 
 function formatNgn(amount: number): string {
   return `₦${Math.round(amount).toLocaleString('en-NG')}`;
@@ -142,6 +143,7 @@ export default function DriverDashboardScreen() {
           });
           if (!goAnyway) return;
         }
+        if (!(await overlayAllowsGoOnline())) return;
         await requestBackgroundLocationAccess();
         await goOnline(currentLocation.lat, currentLocation.lng);
       }
