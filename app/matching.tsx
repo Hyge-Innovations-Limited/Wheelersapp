@@ -55,6 +55,7 @@ import {
   autoBookLineShows,
   raiseNeedsAutoBookAnswer,
   paySheetStep,
+  searchIsOver,
   shouldAskAutoBook,
   shouldSendAfterTopUp,
 } from "@/lib/ride-pay";
@@ -278,10 +279,11 @@ export default function MatchingScreen() {
       })();
     }
 
-    // A ride that already ended (cancelled, or finished and never rated) is
-    // still in memory: put it away, then search. Left there, its "cancelled"
-    // status sent this screen home while the new request went out.
-    if (open && (open.status === "cancelled" || open.status === "completed")) {
+    // A ride that already ended (cancelled, finished and never rated, or a
+    // search that timed out with no driver) is still in memory: put it away,
+    // then search. Left there, a "cancelled" one sent this screen home, and a
+    // timed-out one for the same trip made the new request go nowhere.
+    if (searchIsOver(open)) {
       staleRideIdRef.current = open.rideId;
       setAskedNgn(requestedOfferNgn);
       setPendingSearch({ offerNgn: requestedOfferNgn, autoAccept: autoAcceptRef.current });

@@ -18,7 +18,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const projectRoot = join(here, '..');
 const outFile = join(mkdtempSync(join(tmpdir(), 'wheelers-ride-pay-')), 'bundle.cjs');
 execFileSync('npx', ['esbuild', join(projectRoot, 'lib/ride-pay.ts'), '--bundle', '--platform=node', '--format=cjs', `--outfile=${outFile}`], { cwd: projectRoot, stdio: 'pipe' });
-const { walletShortNgn, paySheetStep, shouldSendAfterTopUp, canAcceptOffers, addAmountNgn } = createRequire(import.meta.url)(outFile);
+const pay = createRequire(import.meta.url)(outFile);
+const { walletShortNgn, paySheetStep, shouldSendAfterTopUp, canAcceptOffers, addAmountNgn } = pay;
 
 test('"Add ₦X" is what to send: the server figure with the deposit charges, else the shortfall', () => {
   assert.equal(addAmountNgn(1500, 1546), 1546, 'the server worked out the charges');
@@ -147,4 +148,13 @@ test('the answer from Set your price, and a raise after a yes', () => {
   assert.equal(raiseNeedsAutoBookAnswer({ autoAcceptChosen: true, agreedNgn: 3000, newNgn: 2800 }), false, 'a lower price is within the yes');
   assert.equal(raiseNeedsAutoBookAnswer({ autoAcceptChosen: false, agreedNgn: 3000, newNgn: 3500 }), false);
   assert.equal(raiseNeedsAutoBookAnswer({ autoAcceptChosen: undefined, agreedNgn: 3000, newNgn: 3500 }), false);
+});
+
+test('a search that is over is put away before a new one (a timed-out one for the same trip swallowed the new request)', () => {
+  assert.equal(pay.searchIsOver({ status: 'bidding', bidTimeout: true }), true, 'timed out / ended with no driver');
+  assert.equal(pay.searchIsOver({ status: 'cancelled' }), true);
+  assert.equal(pay.searchIsOver({ status: 'completed' }), true);
+  assert.equal(pay.searchIsOver({ status: 'bidding' }), false, 'still searching: the same search carries on');
+  assert.equal(pay.searchIsOver({ status: 'matching' }), false);
+  assert.equal(pay.searchIsOver(null), false);
 });

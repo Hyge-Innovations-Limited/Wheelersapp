@@ -156,3 +156,13 @@ export function raiseNeedsAutoBookAnswer(input: {
 }): boolean {
   return input.autoAcceptChosen === true && (typeof input.agreedNgn !== 'number' || input.newNgn > input.agreedNgn);
 }
+
+/**
+ * A search still in memory that is over: cancelled, finished, or timed out / ended with no driver. A new search has
+ * to put it away first: left there, the new request was dropped without a word (it looked like the same trip still
+ * searching), so Find went nowhere (Timi, 2 Jan 2027: "I would choose No and it won't go out").
+ */
+export function searchIsOver<T extends { status: string; bidTimeout?: boolean }>(ride: T | null | undefined): ride is T {
+  if (!ride) return false;
+  return ride.status === 'cancelled' || ride.status === 'completed' || (ride.status === 'bidding' && ride.bidTimeout === true);
+}
