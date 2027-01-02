@@ -86,6 +86,8 @@ export type PhoneReadiness = {
   backgroundCapable: boolean;
   /** The driver tapped Allow on the battery popup (Android). */
   batteryConfirmed: boolean;
+  /** Android "Display over other apps", for the ride popup card; null where the build has no card (iPhone, old). */
+  overlayAllowed?: boolean | null;
 };
 
 export type GateRowKey = "yes" | "location" | "notifications" | "battery";
@@ -125,6 +127,7 @@ export function readinessReport(phone: PhoneReadiness): Record<string, unknown> 
     // The phone's own answer (null where it cannot be read), never the driver's "Done" passed off as the phone's state.
     batteryUnrestricted: phone.batteryUnrestricted,
     backgroundCapable: phone.backgroundCapable,
+    overlayAllowed: phone.overlayAllowed ?? null,
   };
 }
 

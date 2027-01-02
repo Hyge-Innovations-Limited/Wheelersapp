@@ -13,6 +13,7 @@ import { apiRequest } from "@/lib/api";
 import { phase2Build, wakeCapable } from "@/lib/background-wake";
 import { appDeviceReport } from "@/lib/device-report";
 import { OFF_STATE, parseAutoOnline, readinessReport, type AutoOnlineState, type PhoneReadiness } from "@/lib/always-online-rules";
+import { rideOverlayAllowed, rideOverlaySupported } from "@/lib/ride-overlay";
 
 export * from "@/lib/always-online-rules";
 
@@ -110,6 +111,7 @@ export async function readPhone(): Promise<PhoneReadiness> {
     lowPowerMode: power.lowPower,
     backgroundCapable: capable,
     batteryConfirmed: battery === "1",
+    overlayAllowed: rideOverlaySupported() ? rideOverlayAllowed() : null,
   };
 }
 

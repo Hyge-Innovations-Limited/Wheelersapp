@@ -23,6 +23,7 @@ import {
   isBackendConfigured,
   type DriverActiveRide,
 } from '@/lib/api';
+import { reportRequestSeen } from '@/lib/request-seen';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
 import { parseWaiting } from '@/lib/waiting';
 import { geoPayload, type ArrivalGeo } from '@/lib/arrival-check';
@@ -266,6 +267,11 @@ async function lastKnownSpot(): Promise<{ lat: number; lng: number } | null> {
 
 export function DriverSessionProvider({ children }: { children: ReactNode }) {
   const { user, isReady, getAccessToken } = useAuth();
+  /** For the popup reports (shown, ignored): the newest token getter, read when the report is sent. */
+  const reportTokenRef = useRef(() => getAccessTokenWithRetry(getAccessToken));
+  useEffect(() => {
+    reportTokenRef.current = () => getAccessTokenWithRetry(getAccessToken);
+  }, [getAccessToken]);
   const [autoPausedUntil, setAutoPausedUntil] = useState<string | null>(null);
   /** A Go Online tap is connecting: the reconnect's automatic re-send waits for the tap's own message. */
   const manualOnlineRef = useRef(false);
@@ -1355,7 +1361,7 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
     if (AppState.currentState === 'active' || session.status === 'offline') return;
     const newest = fresh[fresh.length - 1];
     if (!newest) return;
-    showRideOverlay(newest, ringDeadlineMs(newest) - Date.now());
+    if (showRideOverlay(newest, ringDeadlineMs(newest) - Date.now())) reportRequestSeen(reportTokenRef.current, newest.rideId, 'popup_shown');
     pulseRideBubble();
     overlaid.rideId = newest.rideId;
   }, [session.offers, session.pendingBids, session.status]);
@@ -1391,6 +1397,18 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   const handleOverlayChoice = useCallback(async () => {
     const choice = takeRideOverlayAction();
     if (!choice) return;
+    // A card from a push (app closed): the request reaches the session a moment after the app opens. Not online,
+    // or it never comes (taken, gone, an offline alert or nudge): Home, where Go online is.
+    if (!sessionRef.current.offers.some((offer) => offer.rideId === choice.rideId)) {
+      const until = Date.now() + 8_000;
+      while (Date.now() < until && sessionRef.current.status !== 'offline' && !sessionRef.current.offers.some((offer) => offer.rideId === choice.rideId)) {
+        await new Promise((done) => setTimeout(done, 400));
+      }
+      if (!sessionRef.current.offers.some((offer) => offer.rideId === choice.rideId)) {
+        router.navigate('/driver/(tabs)/home' as never);
+        return;
+      }
+    }
     const open = () => {
       selectOffer(choice.rideId);
       router.push('/driver/incoming-request' as never);
@@ -1409,7 +1427,10 @@ export function DriverSessionProvider({ children }: { children: ReactNode }) {
   }, [acceptRide, selectOffer]);
 
   useEffect(() => {
-    const stopListening = onRideOverlayAction(() => void handleOverlayChoice());
+    const stopListening = onRideOverlayAction((event) => {
+      if (event.action === 'ignore') reportRequestSeen(reportTokenRef.current, event.rideId, 'popup_ignored');
+      void handleOverlayChoice();
+    });
     const subscription = AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next !== 'active') return;
       // Back in the app: its own screens show the requests now.

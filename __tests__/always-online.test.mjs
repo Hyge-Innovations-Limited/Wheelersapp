@@ -117,7 +117,9 @@ test('Phase 2 battery read: Unrestricted turns green with no Done; a wrong read 
 
 test('what the server is told: no local confirms; battery unknown (null) in this build; not background capable', () => {
   const sent = rules.readinessReport(phone());
-  assert.deepEqual(Object.keys(sent).sort(), ['appVersion', 'backgroundCapable', 'batteryUnrestricted', 'brand', 'locationAlways', 'locationPrecise', 'notifications', 'osVersion', 'platform']);
+  assert.deepEqual(Object.keys(sent).sort(), ['appVersion', 'backgroundCapable', 'batteryUnrestricted', 'brand', 'locationAlways', 'locationPrecise', 'notifications', 'osVersion', 'overlayAllowed', 'platform']);
+  assert.equal(sent.overlayAllowed, null, 'no popup card on this build');
+  assert.equal(rules.readinessReport(phone({ overlayAllowed: false })).overlayAllowed, false);
   assert.equal(sent.batteryUnrestricted, null);
   assert.equal(sent.backgroundCapable, false);
 });

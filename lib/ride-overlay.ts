@@ -8,6 +8,7 @@
  * everything here does nothing.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { cardLines, pushCardMs, type PushCard } from "@/lib/ride-overlay-card";
 import { scheduledLabel } from "@/lib/scheduled-label";
 import { requireOptionalNativeModule } from "expo";
 import { useEffect, useState } from "react";
@@ -78,34 +79,69 @@ export function openRideOverlaySettings(): void {
   }
 }
 
-const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG")}`;
-
-function kmText(km: number | undefined): string | null {
-  if (km === undefined || !Number.isFinite(km)) return null;
-  return km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+/**
+ * The card for one request (Timi, 2 Jan 2027): price and pickup km big, the minutes only when the pickup is under
+ * 10 minutes away, the trip small (lib/ride-overlay-card.ts). Accept carries the rider's price, as on the request
+ * screen. True when the card went up.
+ */
+export function showRideOverlay(offer: RideOffer, showForMs: number): boolean {
+  const lines = cardLines({
+    fareNgn: offer.riderOfferNgn ?? offer.fareEstimateNgn,
+    pickupKm: offer.pickupDistanceKm,
+    pickupEtaSec: offer.pickupEtaSeconds,
+    tripKm: offer.plannedDistanceKm,
+  });
+  return showCard({
+    rideId: offer.rideId,
+    heading: offer.isGroupRide ? "New group ride request" : scheduledLabel(offer) ? (scheduledLabel(offer) as string) : offer.afterCurrentTrip ? "Next ride, near your drop-off" : "New ride request",
+    fare: lines.fare,
+    detail: lines.detail,
+    pickup: offer.pickup.address,
+    dropoff: offer.destination.address,
+    acceptLabel: `Accept ${lines.price}`,
+    showForMs,
+  });
 }
 
-/** The card for one request: the rider's price on Accept, as on the request screen. */
-export function showRideOverlay(offer: RideOffer, showForMs: number): void {
-  const card = overlay();
-  if (!card || !offer.rideId || showForMs <= 0) return;
-  const price = naira(offer.riderOfferNgn ?? offer.fareEstimateNgn);
-  const away = kmText(offer.pickupDistanceKm);
-  const trip = kmText(offer.plannedDistanceKm);
-  const detail = [away ? `${away} to pickup` : null, trip ? `${trip} trip` : null].filter(Boolean).join(" · ");
+/**
+ * The card from a silent push, with the app closed or in the background (lib/background-wake.ts). An offline
+ * alert or a nudge is for a driver who is not online: its button says Go online and opens Home.
+ */
+export function showPushRideOverlay(card: PushCard, now: number): boolean {
+  const lines = cardLines({ fareNgn: card.fareNgn, pickupKm: card.pickupKm, pickupEtaSec: card.pickupEtaSec, tripKm: card.tripKm });
+  return showCard({
+    rideId: card.rideId,
+    heading: card.heading,
+    fare: lines.fare,
+    detail: lines.detail,
+    pickup: card.pickup || "Pickup",
+    dropoff: card.dropoff || "Drop-off",
+    acceptLabel: card.kind === "request" ? `Accept ${lines.price}` : "Go online",
+    showForMs: pushCardMs(card, now),
+  });
+}
+
+/** One card per request: the push and the app's own offer for the same ride do not ring twice. */
+const recent = new Map<string, number>();
+const AGAIN_AFTER_MS = 3 * 60_000;
+
+function showCard(card: RideRequestCard): boolean {
+  const native = overlay();
+  if (!native || !card.rideId || card.showForMs <= 0) return false;
+  const now = Date.now();
+  const last = recent.get(card.rideId);
+  if (last != null && now - last < AGAIN_AFTER_MS) return false;
   try {
-    card.show({
-      rideId: offer.rideId,
-      heading: offer.isGroupRide ? "New group ride request" : scheduledLabel(offer) ? (scheduledLabel(offer) as string) : offer.afterCurrentTrip ? "Next ride, near your drop-off" : "New ride request",
-      fare: price,
-      detail,
-      pickup: offer.pickup.address,
-      dropoff: offer.destination.address,
-      acceptLabel: `Accept ${price}`,
-      showForMs,
-    });
+    if (!native.canShow()) return false;
+    const shown = native.show(card) !== false;
+    if (shown) {
+      if (recent.size > 200) recent.clear();
+      recent.set(card.rideId, now);
+    }
+    return shown;
   } catch {
     // The request is still in the app.
+    return false;
   }
 }
 
@@ -132,12 +168,12 @@ export function takeRideOverlayAction(): OverlayAction | null {
   }
 }
 
-/** Called when a button on the card is pressed while the app is running. */
-export function onRideOverlayAction(listener: () => void): () => void {
+/** Called when a button on the card is pressed while the app is running: open, accept, or ignore (Ignore or ✕). */
+export function onRideOverlayAction(listener: (event: { action: string; rideId: string }) => void): () => void {
   const card = overlay();
   if (!card) return () => undefined;
   try {
-    const subscription = card.addListener("onAction", () => listener());
+    const subscription = card.addListener("onAction", (event) => listener({ action: String(event?.action ?? ""), rideId: String(event?.rideId ?? "") }));
     return () => subscription.remove();
   } catch {
     return () => undefined;
@@ -215,15 +251,20 @@ export function useRideBubbleSetting(): { supported: boolean; on: boolean; set: 
 }
 
 const ASKED_KEY = "wheelers.driver.overlay.asked";
+/** Still off: asked again every 3 days (it used to be once ever, and most drivers never allowed it). */
+const ASK_AGAIN_MS = 3 * 86_400_000;
 
 /**
- * Asked once, when a driver goes online on a phone that could show the card
- * but has not been allowed to: what it is for, then Android's settings page.
+ * Asked when a driver goes online on a phone that could show the card but has
+ * not been allowed to: what it is for, then Android's settings page.
  */
 export async function offerRideOverlayOnce(): Promise<void> {
   if (!rideOverlaySupported() || rideOverlayAllowed()) return;
-  if (await AsyncStorage.getItem(ASKED_KEY).catch(() => "1")) return;
-  await AsyncStorage.setItem(ASKED_KEY, "1").catch(() => undefined);
+  const asked = await AsyncStorage.getItem(ASKED_KEY).catch(() => String(Date.now()));
+  // Older apps stored "1": that reads as long ago, so it is asked once more.
+  const at = asked ? Number(asked) : 0;
+  if (asked && at > 1e12 && Date.now() - at < ASK_AGAIN_MS) return;
+  await AsyncStorage.setItem(ASKED_KEY, String(Date.now())).catch(() => undefined);
   Alert.alert(
     "See requests over other apps",
     "When you are in WhatsApp or Maps, Wheelers can show a new ride request on top, with Accept. On the next screen, find Wheelers and switch on \"Allow display over other apps\".",

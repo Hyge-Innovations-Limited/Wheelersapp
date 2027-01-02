@@ -22,7 +22,7 @@ const fake = (name, body) => {
 };
 const w = () => 'globalThis.__wake';
 const fakes = {
-  expo: fake('expo', `exports.requireOptionalNativeModule = (name) => (name === 'ExpoBattery' && ${w()}.battery ? {} : null);`),
+  expo: fake('expo', `exports.requireOptionalNativeModule = (name) => (name === 'ExpoBattery' && ${w()}.battery ? {} : name === 'WheelersRideOverlay' ? (${w()}.overlay ?? null) : null);`),
   location: fake('location', `
     exports.GeofencingEventType = { Enter: 1, Exit: 2 };
     exports.Accuracy = { Balanced: 3 };
@@ -193,4 +193,65 @@ test('a server error never throws out of the task', async () => {
   storage().set(TOKEN_KEY, 'tok');
   await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: androidWake, error: null });
   assert.equal(globalThis.__wake.heartbeatStarted, null);
+});
+
+test('ride popup push (app closed): the card goes up with price + pickup km big, shown and Ignore are reported, never a wake', async () => {
+  const cards = [];
+  let press = null;
+  reset({
+    overlay: {
+      canShow: () => true,
+      show: (card) => { cards.push(card); return true; },
+      addListener: (_event, listener) => { press = listener; return { remove() {} }; },
+    },
+  });
+  const wake = load(phase2Out);
+  await wake.armWake('tok-9');
+  const rideId = '7d0c9a4e-1b2c-4d3e-8f90-123456789abc';
+  const popup = { type: 'ride_popup', popup: 'request', rideId, heading: 'New ride request', riderOfferNgn: '24200', pickupKm: '0.6', pickupEtaSec: '120', tripKm: '36', pickupAddress: 'Yaba', destinationAddress: 'Lekki', expiresAt: new Date(Date.now() + 40_000).toISOString() };
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { notification: null, data: { dataString: JSON.stringify(popup) } }, error: null });
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].fare, '₦24,200 · 0.6 km');
+  assert.equal(cards[0].detail, '2 min away · 36 km trip');
+  assert.equal(cards[0].acceptLabel, 'Accept ₦24,200');
+  assert.ok(cards[0].showForMs > 30_000 && cards[0].showForMs <= 40_000);
+  assert.equal(globalThis.__wake.calls.some((c) => c.path === '/drivers/me/online'), false, 'a popup never puts the driver online');
+  await new Promise((r) => setTimeout(r, 10));
+  press({ action: 'ignore', rideId });
+  await new Promise((r) => setTimeout(r, 10));
+  const seen = globalThis.__wake.calls.filter((c) => c.path === '/drivers/me/request-seen').map((c) => [c.body.how, c.token]);
+  assert.deepEqual(seen, [['popup_shown', 'tok-9'], ['popup_ignored', 'tok-9']]);
+
+  // The same ride again (the app's own offer, or a second push) does not ring twice; the app open shows nothing.
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { data: popup }, error: null });
+  assert.equal(cards.length, 1);
+  globalThis.__wake.appState = 'active';
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { data: { ...popup, rideId: rideId.replace('7d', '8e') } }, error: null });
+  assert.equal(cards.length, 1);
+});
+
+test('ride popup: offline alert and nudge say Go online; a pickup 10 min or more away shows the km only', async () => {
+  const cards = [];
+  reset({ overlay: { canShow: () => true, show: (card) => { cards.push(card); return true; }, addListener: () => ({ remove() {} }) } });
+  const wake = load(phase2Out);
+  const popup = { type: 'ride_popup', popup: 'offline', rideId: '9a0c9a4e-1b2c-4d3e-8f90-123456789abc', riderOfferNgn: '5000', pickupKm: '7.4', pickupEtaSec: '900', tripKm: '12.2' };
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { data: popup }, error: null });
+  assert.equal(cards[0].acceptLabel, 'Go online');
+  assert.equal(cards[0].heading, 'New ride near you');
+  assert.equal(cards[0].fare, '₦5,000 · 7.4 km');
+  assert.equal(cards[0].detail, '12 km trip');
+  assert.equal(cards[0].showForMs, 60_000);
+});
+
+test('ride popup: not allowed over other apps, or no card in the build: nothing shown, nothing reported', async () => {
+  reset({ overlay: { canShow: () => false, show: () => { throw new Error('must not show'); }, addListener: () => ({ remove() {} }) } });
+  let wake = load(phase2Out);
+  await wake.armWake('tok');
+  const popup = { type: 'ride_popup', popup: 'request', rideId: 'aa0c9a4e-1b2c-4d3e-8f90-123456789abc', riderOfferNgn: '3000' };
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { data: popup }, error: null });
+  assert.equal(globalThis.__wake.calls.length, 0);
+  reset();
+  wake = load(phase2Out);
+  await globalThis.__wake.tasks[wake.WAKE_PUSH_TASK]({ data: { data: popup }, error: null });
+  assert.equal(globalThis.__wake.calls.length, 0);
 });

@@ -20,6 +20,7 @@ import { isWakePush, parseAutoOnline, shouldWakeOnline } from '@/lib/always-onli
 import { apiRequest } from '@/lib/api';
 import { DRIVER_LOCATION_TASK, startDriverLivenessUpdates } from '@/lib/background-location';
 import { rememberOnline } from '@/lib/driver-online-intent';
+import { handlePopupPush } from '@/lib/ride-popup-push';
 
 export const WAKE_PUSH_TASK = 'wheelers-auto-online-wake';
 export const WAKE_GEOFENCE_TASK = 'wheelers-auto-online-geofence';
@@ -51,7 +52,10 @@ let defined = false;
 try {
   if (TaskManager && phase2Build()) {
     TaskManager.defineTask(WAKE_PUSH_TASK, async ({ data, error }) => {
-      if (error || !isWakePush(data)) return;
+      if (error) return;
+      // The ride popup card (lib/ride-popup-push.ts): shown, never a wake.
+      if (handlePopupPush(data)) return;
+      if (!isWakePush(data)) return;
       await wakeOnline();
     });
     TaskManager.defineTask(WAKE_GEOFENCE_TASK, async ({ data, error }) => {
