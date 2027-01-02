@@ -33,6 +33,9 @@ import { AppText, OnLight } from '@/components/app-text';
 import { useKeyboardHeight } from '@/hooks/use-keyboard';
 import { leaveToActiveBids } from '@/lib/driver-active-bids';
 import { useDriverSession, type GroupSeat } from '@/lib/driver-session';
+import { useAuth } from '@/lib/auth';
+import { getAccessTokenWithRetry } from '@/lib/access-token';
+import { reportShown } from '@/lib/request-seen';
 import { estimateEtaMinutes, haversineKm } from '@/lib/geo';
 import { useAppLocation } from '@/lib/location';
 import { useResponsive } from '@/lib/responsive';
@@ -129,6 +132,12 @@ export default function IncomingRequestScreen() {
   const responsive = useResponsive();
   const keyboardHeight = useKeyboardHeight();
   const offer = session.currentOffer;
+  // On the screen with the app open: the admin sees the request reached this driver (lib/request-seen).
+  const { getAccessToken } = useAuth();
+  const shownRideId = offer?.rideId ?? null;
+  useEffect(() => {
+    if (shownRideId) reportShown(() => getAccessTokenWithRetry(getAccessToken), [shownRideId]);
+  }, [shownRideId, getAccessToken]);
   // No band on a driver's bid: below the rider's price, at it or above it, the rider
   // decides. The one check is a typo guard, ten times the rider's price.
   const maxBid = bidCeilingNgn(offer?.riderOfferNgn ?? offer?.fareEstimateNgn);

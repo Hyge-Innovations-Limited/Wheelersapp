@@ -24,6 +24,7 @@ import {
 } from "react";
 
 import { getAccessTokenWithRetry } from "@/lib/access-token";
+import { reportRequestSeen, requestPushRideId } from "@/lib/request-seen";
 import {
   isBackendConfigured,
   listNotifications,
@@ -244,6 +245,11 @@ export function AppNotificationsProvider({ children }: { children: ReactNode }) 
       focusDriverOffer,
     };
     const handleTap = (response: Notifications.NotificationResponse, launch = false) => {
+      // A driver opening a request push: the admin sees it reached him (lib/request-seen).
+      if (isDriverApp) {
+        const rideId = requestPushRideId(response?.notification?.request?.content?.data);
+        if (rideId) reportRequestSeen(() => getAccessTokenWithRetry(getAccessToken), rideId, "push_opened");
+      }
       try {
         handleTapResponse(response, tapDeps, { launch });
       } catch {

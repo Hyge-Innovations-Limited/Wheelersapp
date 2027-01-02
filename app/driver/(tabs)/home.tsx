@@ -1,4 +1,4 @@
-import { Href, useRouter } from 'expo-router';
+import { Href, useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -11,6 +11,7 @@ import { AppText, OnLight } from '@/components/app-text';
 import { useNearbyAlerts } from '@/components/nearby-alerts';
 import { useAuth } from '@/lib/auth';
 import { getAccessTokenWithRetry } from '@/lib/access-token';
+import { reportShown } from '@/lib/request-seen';
 import { checkPapersGate, PAPERS_GATE_BODY, PAPERS_GATE_TITLE } from '@/lib/papers-gate';
 import { getDriverPapers, getDriverStats, getDriverEarnings, type DriverStatsResponse } from '@/lib/api';
 import { CampaignPromoGate } from '@/components/campaign-promo-gate';
@@ -223,6 +224,18 @@ export default function DriverHomeScreen() {
     coords: currentLocation ? { lat: currentLocation.lat, lng: currentLocation.lng } : null,
     getAccessToken,
   });
+  // The request cards on this screen, with the app in front: the admin sees the request reached the driver.
+  const shownRideIds = [...session.offers, ...offlineOffers].map((offer) => offer.rideId).join(',');
+  useFocusEffect(
+    useCallback(() => {
+      const ids = shownRideIds ? shownRideIds.split(',') : [];
+      if (ids.length === 0) return undefined;
+      const getToken = () => getAccessTokenWithRetry(getAccessToken);
+      reportShown(getToken, ids);
+      const sub = AppState.addEventListener('change', (next) => { if (next === 'active') reportShown(getToken, ids); });
+      return () => sub.remove();
+    }, [shownRideIds, getAccessToken]),
+  );
   // Owes Wheelers past the cash limit (fees of cash trips): no new requests until a deposit.
   const { overview: walletOverview } = useWalletOverview();
   const owed = driverOwed(walletOverview);
