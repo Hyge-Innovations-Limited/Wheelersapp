@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { getPrivacyConsent } from "@/lib/api";
+import { forgetBookingConsent } from "@/lib/booking-consent";
 import { markTermsToAnswer } from "@/lib/rider-sign-in-state";
 import { RIDER_TERMS_KEY, acceptTerms } from "@/lib/terms-acceptance";
 
@@ -24,6 +25,7 @@ export async function termsChecked(): Promise<void> {
 
 /** Signed out: whoever signs in next is asked afresh. */
 export async function termsNotChecked(): Promise<void> {
+  forgetBookingConsent();
   await AsyncStorage.removeItem(CHECKED_KEY).catch(() => undefined);
 }
 

@@ -29,6 +29,7 @@ import {
   type RideEstimateResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { accountAgreedToBook, askToAcceptBeforeBooking } from "@/lib/booking-consent";
 import { resolvePlaceQuery } from "@/lib/google-places";
 import { createIdempotencyKey } from "@/lib/idempotency";
 import {
@@ -405,6 +406,14 @@ export default function RideSelectionScreen() {
   };
 
   const handleBookRide = async () => {
+    // Not agreed to the Terms and Privacy Policy: the price shows, booking asks first (Timi, 2 Jan 2027).
+    if (!(await accountAgreedToBook(() => getAccessTokenWithRetry(getAccessToken)))) {
+      askToAcceptBeforeBooking(
+        (who) => router.push({ pathname: "/legal", params: { mode: "accept", who } } as never),
+        () => void handleBookRide(),
+      );
+      return;
+    }
     if (scheduledAt) {
       // The rider's own price, as on a ride for now (25 Dec 2026): drivers see it in their feed and bid.
       const priceNgn = priceCommitRef.current?.() ?? effectiveOfferNgn;

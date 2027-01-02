@@ -25,7 +25,8 @@ import { getStoredLocalAccessToken } from "@/lib/access-token";
 import { recordPrivacyConsent } from "@/lib/api";
 import { MAP_DATA_CREDIT, OSM_COPYRIGHT_URL, PRIVACY_URL, TERMS_URL } from "@/lib/legal-links";
 import { clearTermsToAnswer } from "@/lib/rider-sign-in-state";
-import { acceptTerms, forgetAfterAccepting, takeAfterAccepting } from "@/lib/terms-acceptance";
+import { RIDER_TERMS_KEY, acceptTerms, forgetAfterAccepting, takeAfterAccepting } from "@/lib/terms-acceptance";
+import { noteBookingConsentAgreed } from "@/lib/booking-consent";
 import { useGoHome } from "@/hooks/use-go-home";
 
 type Doc = "terms" | "privacy";
@@ -145,7 +146,11 @@ export default function LegalScreen() {
     try {
       if (consent === "AGREED") await acceptTerms(who);
       const token = await getStoredLocalAccessToken();
-      if (token) await recordPrivacyConsent(token, consent).catch(() => undefined);
+      if (token) {
+        await recordPrivacyConsent(token, consent)
+          .then(({ privacyConsent }) => { if (privacyConsent === "AGREED") noteBookingConsentAgreed(); })
+          .catch(() => undefined);
+      }
       await clearTermsToAnswer();
     } finally {
       onward();
@@ -158,8 +163,17 @@ export default function LegalScreen() {
     if (saving || !readTerms) return;
     setSaving(true);
     await acceptTerms(who);
+    // A signed-in rider (asked before booking): the account's answer too, so the server lets the booking through.
+    if (who === RIDER_TERMS_KEY) {
+      const token = await getStoredLocalAccessToken().catch(() => null);
+      if (token) {
+        await recordPrivacyConsent(token, "AGREED")
+          .then(({ privacyConsent }) => { if (privacyConsent === "AGREED") noteBookingConsentAgreed(); })
+          .catch(() => undefined);
+      }
+    }
     // Back to where they were, then straight on with what they had tapped
-    // (Google, Apple, email, sending the code), once that screen is in front.
+    // (Google, Apple, email, sending the code, booking), once that screen is in front.
     const carryOn = takeAfterAccepting();
     leave();
     if (carryOn) setTimeout(carryOn, 420);

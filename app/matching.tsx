@@ -61,6 +61,7 @@ import {
 import { AutoBookSheet } from "@/components/rider/auto-book-sheet";
 import { getAccessTokenWithRetry } from "@/lib/access-token";
 import { useAuth } from "@/lib/auth";
+import { accountAgreedToBook, askToAcceptBeforeBooking } from "@/lib/booking-consent";
 import { fetchFreshBalanceNgn, useWalletOverview } from "@/lib/wallet-overview";
 import { cashOffered } from "@/lib/cash";
 import { onRideBooked } from "@/lib/ride-booked";
@@ -214,7 +215,16 @@ export default function MatchingScreen() {
     .join(" to ");
 
   const sendRequest = useCallback(
-    async (offerNgn: number | undefined, autoAccept: boolean, onFailure?: () => void) => {
+    async (offerNgn: number | undefined, autoAccept: boolean, onFailure?: () => void): Promise<void> => {
+      // Not agreed to the Terms and Privacy Policy (Search again comes straight here): ask, then send.
+      if (!(await accountAgreedToBook(() => getAccessTokenWithRetry(getAccessToken)))) {
+        setRequestSettled(true);
+        askToAcceptBeforeBooking(
+          (who) => router.push({ pathname: "/legal", params: { mode: "accept", who } } as never),
+          () => void sendRequest(offerNgn, autoAccept, onFailure),
+        );
+        return;
+      }
       setRequestSettled(false);
       try {
         await requestRide(itinerary, { offerNgn, autoAccept, tripDetails: tripDetailsRef.current });
@@ -230,7 +240,7 @@ export default function MatchingScreen() {
         setRequestSettled(true);
       }
     },
-    [itinerary, requestRide],
+    [itinerary, requestRide, getAccessToken, router],
   );
 
   /* ── publish the ride, exactly once ────────────────────────────────── */
