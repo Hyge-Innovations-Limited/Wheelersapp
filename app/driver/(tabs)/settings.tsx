@@ -531,54 +531,6 @@ export default function DriverSettingsScreen() {
       </View>
 
 
-      {/* ── Always online: we put you online when riders near you are searching ── */}
-      {alwaysOnline.state && gateShown(alwaysOnline.state) ? (
-        <View style={styles.section}>
-          <AppText
-            variant="label"
-            color={theme.colors.muted}
-            style={[styles.sectionLabel, { fontSize: responsive.font(10) }]}
-            numberOfLines={1}>
-            ONLINE
-          </AppText>
-          <View style={[styles.card, { backgroundColor: cardBg }]}>
-            <View style={[styles.menuItem, menuItemStyle]}>
-              <View style={[styles.menuIcon, menuIconStyle, { backgroundColor: alwaysOnline.state.enabled ? theme.colors.orangeLight : subtleBg }]}>
-                <AppText variant="label" color={alwaysOnline.state.enabled ? theme.colors.orange : theme.colors.muted}>●</AppText>
-              </View>
-              <View style={styles.menuInfo}>
-                <AppText variant="bodyMedium">Always online</AppText>
-                <AppText variant="bodySmall" color={theme.colors.muted}>
-                  {alwaysOnline.state.enabled
-                    ? 'On — we put you online when riders near you are searching'
-                    : 'Off — you go online yourself'}
-                </AppText>
-              </View>
-              <Switch
-                value={alwaysOnline.state.enabled}
-                onValueChange={(next) => void toggleAlwaysOnline(next)}
-                disabled={alwaysOnlineBusy}
-                trackColor={{ false: theme.colors.borderLight, true: theme.colors.orange }}
-                thumbColor={theme.colors.white}
-              />
-            </View>
-            {powerIssue ? (
-              <Pressable
-                style={[styles.menuItem, menuItemStyle]}
-                disabled={powerIssue !== 'battery'}
-                onPress={() => void openBatterySettings()}
-                accessibilityRole={powerIssue === 'battery' ? 'button' : 'text'}>
-                <View style={styles.menuInfo}>
-                  <AppText variant="bodySmall" color={theme.colors.orange}>
-                    {powerIssue === 'battery' ? 'Battery saver can stop your requests · Fix' : 'Low Power Mode is on: it can stop your requests'}
-                  </AppText>
-                </View>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
       {/* ── Nearby ride alerts: off-shift location, strictly opt-in ── */}
       {nearbyAlerts.supported ? (
         <View style={styles.section}>
@@ -682,6 +634,56 @@ export default function DriverSettingsScreen() {
           subtleBg={subtleBg}
           labelFontSize={responsive.font(10)}
         />
+      ) : null}
+
+      {/* ── Always online: back online a few hours after Go Offline; kept low in Settings (Timi, 2 Jan 2027) ── */}
+      {alwaysOnline.state && gateShown(alwaysOnline.state) ? (
+        <View style={styles.section}>
+          <AppText
+            variant="label"
+            color={theme.colors.muted}
+            style={[styles.sectionLabel, { fontSize: responsive.font(10) }]}
+            numberOfLines={1}>
+            ONLINE
+          </AppText>
+          <View style={[styles.card, { backgroundColor: cardBg }]}>
+            <View style={[styles.menuItem, menuItemStyle]}>
+              <View style={[styles.menuIcon, menuIconStyle, { backgroundColor: alwaysOnline.state.enabled ? theme.colors.orangeLight : subtleBg }]}>
+                <AppText variant="label" color={alwaysOnline.state.enabled ? theme.colors.orange : theme.colors.muted}>●</AppText>
+              </View>
+              <View style={styles.menuInfo}>
+                <AppText variant="bodyMedium">Always online</AppText>
+                <AppText variant="bodySmall" color={theme.colors.muted}>
+                  {alwaysOnline.state.enabled
+                    ? alwaysOnline.state.goOfflineHours
+                      ? `On — back online ${alwaysOnline.state.goOfflineHours === 1 ? '1 hour' : `${alwaysOnline.state.goOfflineHours} hours`} after you go offline`
+                      : 'On — we put you online when riders near you are searching'
+                    : 'Off — you go online yourself'}
+                </AppText>
+              </View>
+              <Switch
+                value={alwaysOnline.state.enabled}
+                onValueChange={(next) => void toggleAlwaysOnline(next)}
+                disabled={alwaysOnlineBusy}
+                trackColor={{ false: theme.colors.borderLight, true: theme.colors.orange }}
+                thumbColor={theme.colors.white}
+              />
+            </View>
+            {powerIssue ? (
+              <Pressable
+                style={[styles.menuItem, menuItemStyle]}
+                disabled={powerIssue !== 'battery'}
+                onPress={() => void openBatterySettings()}
+                accessibilityRole={powerIssue === 'battery' ? 'button' : 'text'}>
+                <View style={styles.menuInfo}>
+                  <AppText variant="bodySmall" color={theme.colors.orange}>
+                    {powerIssue === 'battery' ? 'Battery saver can stop your requests · Fix' : 'Low Power Mode is on: it can stop your requests'}
+                  </AppText>
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
       ) : null}
 
       {/* ── Developer section (dev builds only) ── */}

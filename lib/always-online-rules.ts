@@ -16,9 +16,13 @@ export type AutoOnlineState = {
   previouslyOnline: boolean;
   /** Mode on and inside the server's wake hours: a phone woken in the background may go online by itself. */
   wakeNow: boolean;
+  /** A Go Online tap is the Yes (Timi, 2 Jan 2027). Older server: not said, false. */
+  goOnlineIsYes?: boolean;
+  /** How long a Yes driver's Go Offline lasts before we bring them back. Older server: not said. */
+  goOfflineHours?: number | null;
 };
 
-export const OFF_STATE: AutoOnlineState = { mode: "off", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false, wakeNow: false };
+export const OFF_STATE: AutoOnlineState = { mode: "off", enabled: false, offByDriverAt: null, pausedUntil: null, previouslyOnline: false, wakeNow: false, goOnlineIsYes: false, goOfflineHours: null };
 
 /** The server's answer, read defensively: anything odd (or an older server) is "off". */
 export function parseAutoOnline(body: unknown): AutoOnlineState {
@@ -32,6 +36,8 @@ export function parseAutoOnline(body: unknown): AutoOnlineState {
     offByDriverAt: iso(b.offByDriverAt),
     pausedUntil: iso(b.pausedUntil),
     previouslyOnline: b.previouslyOnline === true,
+    goOnlineIsYes: b.goOnlineIsYes === true,
+    goOfflineHours: typeof b.goOfflineHours === "number" && b.goOfflineHours > 0 && b.goOfflineHours <= 24 ? b.goOfflineHours : null,
     // An older server does not say it: no background wake goes online.
     wakeNow: b.wakeNow === true,
   };
@@ -183,14 +189,26 @@ function pushData(p: Record<string, unknown>): Record<string, unknown> | null {
 }
 
 /**
- * Always online is on for this driver right now (mode on, said Yes): Go Offline does not take them off (Timi,
- * 1 Jan 2027, option C: bring them back straight away; only turning it off in Settings stops it). Kept by whoever
- * last read the server (Home, Settings, the open-app check), read by the Go Offline buttons.
+ * Always online is on for this driver right now (mode on, said Yes): a Go Offline tap lasts goOfflineHours, then we
+ * bring them back (Timi, 2 Jan 2027). Kept by whoever last read the server (Home, Settings, the open-app check),
+ * read by the Go Offline buttons. A Go Online tap is the Yes when the server says so (noteGoOnlineTap), so the
+ * first Go Offline after it already says when they are back. Hours null: an older server.
  */
-let alwaysOnKnown = false;
-export function noteAlwaysOn(on: boolean): void {
-  alwaysOnKnown = on;
+let known = { on: false, hours: null as number | null, modeOn: false, tapIsYes: false };
+export function noteAlwaysOn(state: AutoOnlineState): void {
+  known = {
+    on: state.mode === "on" && state.enabled,
+    hours: state.goOfflineHours ?? null,
+    modeOn: state.mode === "on",
+    tapIsYes: state.goOnlineIsYes === true,
+  };
+}
+export function noteGoOnlineTap(): void {
+  if (known.modeOn && known.tapIsYes) known.on = true;
 }
 export function alwaysOnNow(): boolean {
-  return alwaysOnKnown;
+  return known.on;
+}
+export function goOfflineHoursNow(): number | null {
+  return known.hours;
 }

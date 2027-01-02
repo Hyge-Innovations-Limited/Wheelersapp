@@ -20,7 +20,7 @@ export function useAlwaysOnline() {
     const [read, finished] = await Promise.all([fetchAutoOnline(token), setupDone()]);
     setState(read);
     setDone(finished);
-    noteAlwaysOn(read.mode === "on" && read.enabled);
+    noteAlwaysOn(read);
     return read;
   }, [getAccessToken]);
 

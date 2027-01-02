@@ -338,7 +338,7 @@ export default function DriverHomeScreen() {
           );
           return;
         }
-        if (!(await confirmGoOffline({ onSettings: () => router.push('/driver/(tabs)/settings' as Href) }))) return;
+        if (!(await confirmGoOffline())) return;
         await goOffline();
         // The end of a shift is the one moment this question makes sense.
         // Asked once, ever; after that it lives in Settings.

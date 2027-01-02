@@ -37,7 +37,11 @@ test('server state: an older server, junk or no answer reads as off', () => {
   assert.deepEqual(rules.parseAutoOnline({ error: 'Not found' }), rules.OFF_STATE);
   assert.equal(rules.parseAutoOnline({ mode: 'ON' }).mode, 'off');
   const read = rules.parseAutoOnline({ mode: 'shadow', enabled: true, offByDriverAt: 'nonsense', pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true });
-  assert.deepEqual(read, { mode: 'shadow', enabled: true, offByDriverAt: null, pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true, wakeNow: false });
+  assert.deepEqual(read, { mode: 'shadow', enabled: true, offByDriverAt: null, pausedUntil: '2027-01-02T12:00:00.000Z', previouslyOnline: true, wakeNow: false, goOnlineIsYes: false, goOfflineHours: null });
+  // Go Online is the Yes and the Go Offline hours (Timi, 2 Jan 2027); anything odd reads as not said.
+  assert.equal(rules.parseAutoOnline({ mode: 'on', goOnlineIsYes: true, goOfflineHours: 3 }).goOnlineIsYes, true);
+  assert.equal(rules.parseAutoOnline({ mode: 'on', goOfflineHours: 3 }).goOfflineHours, 3);
+  for (const junk of [0, -1, 25, '3', null]) assert.equal(rules.parseAutoOnline({ mode: 'on', goOfflineHours: junk }).goOfflineHours, null);
   assert.equal(rules.parseAutoOnline({ mode: 'on', wakeNow: true }).wakeNow, true);
   assert.equal(rules.parseAutoOnline({ mode: 'on', wakeNow: 'yes' }).wakeNow, false);
 });
